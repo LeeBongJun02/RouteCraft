@@ -13,8 +13,10 @@ RouteCraft는 여행자가 여행 조건과 방문하고 싶은 장소를 직접
 - 방문 장소와 날짜별 방문 예정 시간 관리
 - 플랜 작성 화면의 3단계 슬라이드 입력
 - Google 지도에서 서울·도쿄 지역 확인 및 Google 장소 검색·플랜 추가
+- GPT 웹 검색 기반 여행지 지역·핫플 추천
+- 자연어 여행 요청을 반영한 날짜별 방문 일정 생성
 
-현재 버전은 기본 계정과 여행 플랜 관리 및 실제 지도 장소 검색을 제공합니다. 생성형 AI 기반 일정 최적화와 지도 경로·이동시간 계산은 아직 연결되어 있지 않습니다. 서울·도쿄 추천 장소 목록은 선택 UI용 예시이며, 직접 검색한 장소는 Google Places API 결과입니다.
+GPT 추천과 일정 생성은 Spring 백엔드의 OpenAI Responses API를 통해 처리합니다. 일정에 표시되는 이동시간은 현재 AI 추정치이며 Google Routes API 기반 경로 시간은 아직 연결되어 있지 않습니다. Google Places 검색 결과는 실제 장소를 지도에서 확인하기 위한 데이터입니다.
 
 ## 기술 스택
 
@@ -35,6 +37,19 @@ mvn spring-boot:run
 ```
 
 API 서버는 `http://localhost:8080`에서 실행됩니다. H2 데이터베이스는 `backend/data/routecraft.mv.db`에 생성됩니다.
+
+GPT 기능을 사용하려면 저장소 루트에서 `.env.example`을 `.env`로 복사하고 `OPENAI_API_KEY`에 발급한 키를 입력하세요. `.vscode/launch.json`이 루트 `.env`를 읽으므로 VS Code에서 백엔드를 실행하면 됩니다. `.env`는 Git에서 제외됩니다. `application.properties`에는 환경 변수 참조만 저장되어 있습니다.
+
+```powershell
+# 저장소 루트에서 한 번 실행하고, 생성된 .env 파일에 키를 입력
+Copy-Item .env.example .env
+# 터미널에서 직접 실행할 경우에는 환경 변수를 설정한 뒤 백엔드 폴더에서 실행
+$env:OPENAI_API_KEY = "여기에_발급한_API_키"
+Set-Location backend
+mvn spring-boot:run
+```
+
+모델은 `OPENAI_MODEL` 환경 변수로 바꿀 수 있으며, 기본값은 `gpt-5.6-terra`입니다. API 키가 없으면 계정·플랜 관리 기능은 계속 사용할 수 있지만 GPT 추천과 일정 생성은 사용할 수 없습니다.
 
 ### 프론트엔드
 
