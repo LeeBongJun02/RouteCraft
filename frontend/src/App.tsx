@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import GooglePlacePicker from "./GooglePlacePicker";
 
 type User = { id: number; name: string; email: string };
 type PlanPlace = { id?: number; name: string; dayNumber: number; orderIndex?: number; plannedTime?: string; notes?: string };
@@ -19,20 +20,20 @@ const emptyForm = (): PlanForm => ({
 });
 
 const cityRegions = [
-  { name: "종로·북촌", left: "54%", top: "22%", places: ["경복궁", "북촌 한옥마을", "광장시장"] },
-  { name: "마포·홍대", left: "20%", top: "45%", places: ["홍대 거리", "망원시장", "연남동"] },
-  { name: "명동·중구", left: "46%", top: "48%", places: ["명동 거리", "덕수궁", "남산서울타워"] },
-  { name: "성수·서울숲", left: "77%", top: "36%", places: ["서울숲", "성수 카페거리", "뚝섬 한강공원"] },
-  { name: "용산·이태원", left: "57%", top: "68%", places: ["국립중앙박물관", "이태원 거리", "한강진"] },
-  { name: "강남", left: "82%", top: "81%", places: ["코엑스", "봉은사", "강남역"] },
+  { name: "종로·북촌", lat: 37.5729, lng: 126.9794, places: ["경복궁", "북촌 한옥마을", "광장시장"] },
+  { name: "마포·홍대", lat: 37.5563, lng: 126.9236, places: ["홍대 거리", "망원시장", "연남동"] },
+  { name: "명동·중구", lat: 37.5636, lng: 126.9869, places: ["명동 거리", "덕수궁", "남산서울타워"] },
+  { name: "성수·서울숲", lat: 37.5445, lng: 127.056, places: ["서울숲", "성수 카페거리", "뚝섬 한강공원"] },
+  { name: "용산·이태원", lat: 37.5326, lng: 126.99, places: ["국립중앙박물관", "이태원 거리", "한강진"] },
+  { name: "강남", lat: 37.4979, lng: 127.0276, places: ["코엑스", "봉은사", "강남역"] },
 ];
 const tokyoRegions = [
-  { name: "아사쿠사·우에노", left: "72%", top: "25%", places: ["센소지", "우에노 공원", "아메요코 시장"] },
-  { name: "신주쿠", left: "36%", top: "39%", places: ["신주쿠 교엔", "도쿄도청 전망대", "오모이데 요코초"] },
-  { name: "시부야·하라주쿠", left: "28%", top: "65%", places: ["시부야 스크램블 교차로", "메이지 신궁", "다케시타 거리"] },
-  { name: "긴자·도쿄역", left: "66%", top: "60%", places: ["긴자 거리", "도쿄역", "츠키지 장외시장"] },
-  { name: "오다이바", left: "83%", top: "82%", places: ["오다이바 해변공원", "다이버시티 도쿄", "teamLab Planets"] },
-  { name: "마이하마", left: "91%", top: "48%", places: ["도쿄 디즈니랜드", "도쿄 디즈니씨"] },
+  { name: "아사쿠사·우에노", lat: 35.7118, lng: 139.7967, places: ["센소지", "우에노 공원", "아메요코 시장"] },
+  { name: "신주쿠", lat: 35.6938, lng: 139.7034, places: ["신주쿠 교엔", "도쿄도청 전망대", "오모이데 요코초"] },
+  { name: "시부야·하라주쿠", lat: 35.6595, lng: 139.7005, places: ["시부야 스크램블 교차로", "메이지 신궁", "다케시타 거리"] },
+  { name: "긴자·도쿄역", lat: 35.6717, lng: 139.7649, places: ["긴자 거리", "도쿄역", "츠키지 장외시장"] },
+  { name: "오다이바", lat: 35.6298, lng: 139.7754, places: ["오다이바 해변공원", "다이버시티 도쿄", "teamLab Planets"] },
+  { name: "마이하마", lat: 35.6329, lng: 139.8804, places: ["도쿄 디즈니랜드", "도쿄 디즈니씨"] },
 ];
 
 async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -203,8 +204,8 @@ function App() {
             <div className="form-grid wizard-form"><label className="field">플랜 이름<input className="control" value={form.title} onChange={(event) => updateForm("title", event.target.value)} required maxLength={100} /></label><label className="field">여행지<input className="control" value={form.destination} onChange={(event) => updateForm("destination", event.target.value)} required maxLength={120} /></label><label className="field">출발일<input className="control" type="date" value={form.startDate} onChange={(event) => updateForm("startDate", event.target.value)} required /></label><label className="field">여행 기간(일)<input className="control" type="number" min={1} max={30} value={form.days} onChange={(event) => { const days = Math.max(1, Math.min(30, Number(event.target.value) || 1)); setForm((current) => ({ ...current, days, places: current.places.map((place) => ({ ...place, dayNumber: Math.min(place.dayNumber, days) })) })); setNewPlaceDay((current) => Math.min(current, days)); }} required /></label><label className="field">여행 인원<input className="control" type="number" min={1} max={100} value={form.travelers} onChange={(event) => updateForm("travelers", Number(event.target.value))} required /></label><label className="field">이동 수단<select className="control" value={form.transport} onChange={(event) => updateForm("transport", event.target.value)}><option>대중교통</option><option>도보</option><option>자가용</option><option>택시</option></select></label></div>
           </section>
           <section className="wizard-slide"><div className="section-heading compact"><span className="section-icon">02</span><div><div role="heading" aria-level={2}>가고 싶은 곳</div><p>지역을 고르면 해당 지역의 장소를 추가할 수 있어요.</p></div></div>
-            <div className="region-picker"><div className="region-map" role="group" aria-label={`${form.destination} 지역 선택 지도`}><svg viewBox="0 0 600 360" aria-hidden="true"><path className="map-river" d="M-20 230 C80 190 130 270 225 225 S370 180 455 220 S555 250 625 190"/><g className="map-streets"><path d="M35 40 165 320M110 0 270 350M220 0 180 350M330 0 420 350M460 0 380 340M15 100 590 70M0 160 600 130M20 300 590 280M280 0 300 360"/></g></svg><span className="map-caption">{/tokyo|도쿄|일본/i.test(form.destination) ? "도쿄" : "서울"} 지역 선택 지도 · 장소 예시</span>{regionChoices.map((region) => <button key={region.name} type="button" className={`region-marker ${selectedRegion.name === region.name ? "active" : ""}`} style={{ left: region.left, top: region.top }} onClick={() => setActiveRegion(region.name)} aria-pressed={selectedRegion.name === region.name}><span className="region-marker-dot">{selectedRegion.name === region.name ? "✓" : ""}</span>{region.name}</button>)}</div>
-              <aside className="region-sidebar"><div className="region-sidebar-title"><span>선택한 지역</span><strong>{selectedRegion.name}</strong></div><p>방문할 장소를 선택하세요. 선택한 장소는 플랜에 추가됩니다.</p><div className="suggested-places">{selectedRegion.places.map((placeName) => { const selected = form.places.some((place) => place.name === placeName); return <button type="button" key={placeName} className={selected ? "selected" : ""} onClick={() => toggleSuggestedPlace(placeName)}><span>{selected ? "✓" : "+"}</span>{placeName}</button>; })}</div><label className="field region-day-select">방문 날짜<select className="control" value={newPlaceDay} onChange={(event) => setNewPlaceDay(Number(event.target.value))}>{Array.from({ length: form.days }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}일차</option>)}</select></label></aside></div>
+            <div className="region-picker"><GooglePlacePicker destination={form.destination} regions={regionChoices} selectedRegion={selectedRegion} selectedPlaces={form.places.map((place) => place.name)} onRegionChange={setActiveRegion} onAddPlace={(placeName) => { if (!form.places.some((place) => place.name === placeName)) updateForm("places", [...form.places, { name: placeName, dayNumber: newPlaceDay, plannedTime: "12:00" }]); }} />
+              <aside className="region-sidebar"><div className="region-sidebar-title"><span>선택한 지역</span><strong>{selectedRegion.name}</strong></div><p>추천 장소를 고르거나 지도에서 검색한 장소를 플랜에 추가하세요.</p><div className="suggested-places">{selectedRegion.places.map((placeName) => { const selected = form.places.some((place) => place.name === placeName); return <button type="button" key={placeName} className={selected ? "selected" : ""} onClick={() => toggleSuggestedPlace(placeName)}><span>{selected ? "✓" : "+"}</span>{placeName}</button>; })}</div><label className="field region-day-select">방문 날짜<select className="control" value={newPlaceDay} onChange={(event) => setNewPlaceDay(Number(event.target.value))}>{Array.from({ length: form.days }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}일차</option>)}</select></label></aside></div>
             <div className="place-editor-heading selected-place-heading"><div><h2>내가 고른 장소</h2><p>장소를 누르면 목록에서 빼거나 다시 추가할 수 있어요.</p></div><span>{form.places.length}곳</span></div><div className="chosen-places">{form.places.length ? form.places.map((place, index) => <button type="button" key={`${place.name}-${index}`} onClick={() => updateForm("places", form.places.filter((_, i) => i !== index))}><span>{place.dayNumber}일차</span>{place.name}<b>×</b></button>) : <p className="muted-copy">지도에서 지역을 고르고 방문 장소를 추가해 주세요.</p>}</div>
             <div className="add-place custom-place"><input value={newPlace} onChange={(event) => setNewPlace(event.target.value)} onKeyDown={(event) => event.key === "Enter" && (event.preventDefault(), addPlace())} placeholder="목록에 없는 장소도 직접 추가할 수 있어요"/><button type="button" onClick={addPlace}>직접 추가</button></div>
           </section>

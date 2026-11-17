@@ -12,9 +12,9 @@ RouteCraft는 여행자가 여행 조건과 방문하고 싶은 장소를 직접
 - 여행지, 날짜, 기간, 인원, 이동수단, 메모 관리
 - 방문 장소와 날짜별 방문 예정 시간 관리
 - 플랜 작성 화면의 3단계 슬라이드 입력
-- 서울·도쿄의 지역 선택 예시 지도와 장소 선택
+- Google 지도에서 서울·도쿄 지역 확인 및 Google 장소 검색·플랜 추가
 
-현재 버전은 기본 계정과 여행 플랜 관리에 초점을 둡니다. 생성형 AI, 실제 장소 검색, 지도 경로 및 이동시간 API는 연결되어 있지 않습니다. 지역 지도와 장소 목록은 선택 UI를 위한 예시 데이터입니다.
+현재 버전은 기본 계정과 여행 플랜 관리 및 실제 지도 장소 검색을 제공합니다. 생성형 AI 기반 일정 최적화와 지도 경로·이동시간 계산은 아직 연결되어 있지 않습니다. 서울·도쿄 추천 장소 목록은 선택 UI용 예시이며, 직접 검색한 장소는 Google Places API 결과입니다.
 
 ## 기술 스택
 
@@ -45,6 +45,17 @@ pnpm dev
 ```
 
 프론트엔드는 `http://localhost:8443`에서 실행되며, Vite가 `/api` 요청을 백엔드로 전달합니다.
+
+### Google Maps 설정
+
+Google Cloud 프로젝트에서 **Maps JavaScript API**와 **Places API (New)**를 활성화하고 API 키를 발급합니다. 키는 HTTP referrer(웹사이트) 및 사용 API를 제한한 뒤 `frontend/.env.local`에 설정하세요.
+
+```bash
+cd frontend
+cp .env.example .env.local
+```
+
+`.env.local`의 `VITE_GOOGLE_MAPS_API_KEY` 값을 발급한 키로 바꾸고 프론트엔드 개발 서버를 다시 시작합니다. Vite 기본 포트가 8443이므로 로컬 referrer 허용 목록에 `http://localhost:8443/*`와 `http://127.0.0.1:8443/*`를 추가하세요. API 키는 브라우저에 전달되는 공개 키이므로 저장소에 커밋하지 말고, referrer 및 API 제한을 설정해야 합니다.
 
 ## API
 
