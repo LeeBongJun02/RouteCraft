@@ -555,6 +555,18 @@ button { cursor: pointer; }
 .route-map-canvas { position: relative; height: 340px; background: #eef2ef; }
 .route-map-fallback { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; color: var(--muted); font-size: 12px; text-align: center; }
 .route-map-caption { padding: 11px 15px; color: var(--muted); font-size: 10px; }
+.route-map-status { display: flex; align-items: center; gap: 9px; margin: 0; padding: 11px 15px; color: var(--subtext); background: #f6f9fd; font-size: 11px; line-height: 1.5; }
+.route-map-status .ai-loading-spinner { width: 16px; height: 16px; flex: 0 0 auto; border-width: 2px; }
+.route-map-status.route-map-error { color: #a33d3d; background: #fff5f4; }
+.route-leg-list { display: grid; gap: 0; padding: 0 14px 12px; }
+.route-total { display: flex; align-items: baseline; gap: 8px; padding: 12px 0; color: var(--subtext); border-bottom: 1px solid var(--line); font-size: 11px; }
+.route-total strong { color: var(--blue); font-size: 14px; }
+.route-total > span:last-child { margin-left: auto; }
+.route-leg-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 9px; align-items: center; padding: 9px 0; border-bottom: 1px solid #edf0f4; color: var(--subtext); font-size: 10px; }
+.route-leg-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.route-leg-row strong { color: var(--navy); font-size: 11px; }
+.route-leg-row small { color: var(--muted); font-size: 10px; }
+.route-time-note { padding-top: 9px; color: var(--muted); font-size: 10px; line-height: 1.5; }
 .detail-timeline { display: grid; }
 .detail-timeline-row { display: grid; grid-template-columns: 58px 30px minmax(0, 1fr) 28px; gap: 10px; align-items: start; padding: 15px 0; border-bottom: 1px solid #edf0f4; }
 .detail-timeline-row time { padding-top: 4px; color: var(--blue); font-size: 13px; font-weight: 750; }
