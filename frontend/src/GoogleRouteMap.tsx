@@ -6,6 +6,7 @@ type Props = {
   destination: string;
   startDate: string;
   transport: string;
+  hotelAddress?: string;
   places: RoutePlace[];
 };
 type RouteLegSummary = { from: string; to: string; durationMillis?: number; distanceMeters?: number };
@@ -32,7 +33,7 @@ function departureTimeFor(place: RoutePlace, startDate: string): Date | undefine
   return departure;
 }
 
-export default function GoogleRouteMap({ destination, startDate, transport, places }: Props) {
+export default function GoogleRouteMap({ destination, startDate, transport, hotelAddress, places }: Props) {
   const element = useRef<HTMLDivElement>(null);
   const map = useRef<any>(null);
   const overlays = useRef<any[]>([]);
@@ -72,14 +73,19 @@ export default function GoogleRouteMap({ destination, startDate, transport, plac
       const [placesLibrary, routesLibrary] = await Promise.all([
         google.maps.importLibrary("places"), google.maps.importLibrary("routes"),
       ]);
-      const locations: Array<{ location: any; name: string; placeId?: string; place: RoutePlace }> = [];
-      for (const place of JSON.parse(placesKey) as RoutePlace[]) {
+      const requestedPlaces = JSON.parse(placesKey) as RoutePlace[];
+      const searchPlaces: Array<{ place: RoutePlace; isHotel: boolean }> = [
+        ...(hotelAddress?.trim() ? [{ place: { name: hotelAddress.trim(), plannedTime: "09:00" }, isHotel: true }] : []),
+        ...requestedPlaces.map((place) => ({ place, isHotel: false })),
+      ];
+      const locations: Array<{ location: any; name: string; placeId?: string; place: RoutePlace; isHotel: boolean }> = [];
+      for (const { place, isHotel } of searchPlaces) {
         const { places: matches = [] } = await placesLibrary.Place.searchByText({
           textQuery: `${place.name}, ${destination}`, fields: ["id", "displayName", "location"], maxResultCount: 1,
         });
         if (cancelled) return;
         const match = matches[0];
-        if (match?.location) locations.push({ location: match.location, name: place.name, placeId: match.id, place });
+        if (match?.location) locations.push({ location: match.location, name: place.name, placeId: match.id, place, isHotel });
       }
       if (cancelled) return;
       if (!locations.length) {
@@ -89,24 +95,30 @@ export default function GoogleRouteMap({ destination, startDate, transport, plac
       }
 
       const bounds = new google.maps.LatLngBounds();
-      locations.forEach(({ location, name }, index) => {
+      locations.forEach(({ location, name, isHotel }, index) => {
         bounds.extend(location);
         overlays.current.push(new google.maps.Marker({
           map: map.current, position: location, title: name,
-          label: { text: String(index + 1), color: "#ffffff", fontWeight: "700" },
+          label: { text: isHotel ? "H" : String(index + (hotelAddress?.trim() ? 0 : 1)), color: "#ffffff", fontWeight: "700" },
         }));
       });
 
       const routeLocations = locations.map(({ location, placeId }) => placeId
         ? new placesLibrary.Place({ id: placeId })
         : location);
+      const routePoints = hotelAddress?.trim() && locations[0]?.isHotel
+        ? [...locations, locations[0]]
+        : locations;
+      const routePointRefs = hotelAddress?.trim() && locations[0]?.isHotel
+        ? [...routeLocations, routeLocations[0]]
+        : routeLocations;
       const summaries: RouteLegSummary[] = [];
       if (locations.length > 1 && mode === "TRANSIT") {
         // Transit routes do not support intermediate waypoints; request each consecutive leg.
-        for (let index = 0; index < locations.length - 1; index += 1) {
-          const departureTime = departureTimeFor(locations[index].place, startDate);
+        for (let index = 0; index < routePoints.length - 1; index += 1) {
+          const departureTime = departureTimeFor(routePoints[index].place, startDate);
           const request: Record<string, unknown> = {
-            origin: routeLocations[index], destination: routeLocations[index + 1], travelMode: "TRANSIT",
+            origin: routePointRefs[index], destination: routePointRefs[index + 1], travelMode: "TRANSIT",
             fields: ["path", "legs", "distanceMeters", "durationMillis"],
           };
           if (departureTime) request.departureTime = departureTime;
@@ -114,19 +126,19 @@ export default function GoogleRouteMap({ destination, startDate, transport, plac
           if (cancelled) return;
           const route = response.routes?.[0];
           if (!route) {
-            summaries.push({ from: locations[index].name, to: locations[index + 1].name });
+            summaries.push({ from: routePoints[index].name, to: routePoints[index + 1].name });
             continue;
           }
           route.createPolylines().forEach((polyline: any) => { polyline.setMap(map.current); overlays.current.push(polyline); });
-          summaries.push({ from: locations[index].name, to: locations[index + 1].name,
+          summaries.push({ from: routePoints[index].name, to: routePoints[index + 1].name,
             durationMillis: route.durationMillis ?? route.legs?.[0]?.durationMillis,
             distanceMeters: route.distanceMeters ?? route.legs?.[0]?.distanceMeters });
           route.path?.forEach((point: any) => bounds.extend(point));
         }
-      } else if (locations.length > 1) {
+      } else if (routePoints.length > 1) {
         const response = await routesLibrary.Route.computeRoutes({
-          origin: routeLocations[0], destination: routeLocations[routeLocations.length - 1],
-          intermediates: routeLocations.slice(1, -1).map((location: any) => ({ location })),
+          origin: routePointRefs[0], destination: routePointRefs[routePointRefs.length - 1],
+          intermediates: routePointRefs.slice(1, -1).map((location: any) => ({ location })),
           travelMode: mode, fields: ["path", "legs", "distanceMeters", "durationMillis"],
         });
         if (cancelled) return;
@@ -134,7 +146,7 @@ export default function GoogleRouteMap({ destination, startDate, transport, plac
         if (!route) throw new Error("Google에서 이동 경로를 찾지 못했습니다.");
         route.createPolylines().forEach((polyline: any) => { polyline.setMap(map.current); overlays.current.push(polyline); });
         route.legs?.forEach((leg: any, index: number) => summaries.push({
-          from: locations[index].name, to: locations[index + 1].name,
+          from: routePoints[index].name, to: routePoints[index + 1].name,
           durationMillis: leg.durationMillis, distanceMeters: leg.distanceMeters,
         }));
         route.path?.forEach((point: any) => bounds.extend(point));
@@ -149,7 +161,7 @@ export default function GoogleRouteMap({ destination, startDate, transport, plac
     }).finally(() => { if (!cancelled) setLoading(false); });
 
     return () => { cancelled = true; overlays.current.forEach((overlay) => overlay.setMap(null)); };
-  }, [apiKey, destination, places.length, placesKey, mode, startDate, mapReady]);
+  }, [apiKey, destination, places.length, placesKey, mode, startDate, hotelAddress, mapReady]);
 
   const totalDuration = legs.reduce((total, leg) => total + (leg.durationMillis ?? 0), 0);
   const totalDistance = legs.reduce((total, leg) => total + (leg.distanceMeters ?? 0), 0);

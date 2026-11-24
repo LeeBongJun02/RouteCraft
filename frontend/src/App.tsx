@@ -6,16 +6,16 @@ type User = { id: number; name: string; email: string };
 type PlanPlace = { id?: number; name: string; dayNumber: number; orderIndex?: number; plannedTime?: string; notes?: string };
 type PlaceIdea = { name: string; reason: string };
 type RegionIdea = { name: string; reason?: string; lat?: number; lng?: number;places: PlaceIdea[] };
-type ItineraryIdea = { summary: string;places: Array<{ name: string; dayNumber: number; plannedTime: string; visitMinutes: number; travelMinutesBefore: number; reason: string }> };
+type ItineraryIdea = { summary: string; routeOptimized?: boolean; constraintsMet?: boolean; warnings?: string[]; places: Array<{ name: string; dayNumber: number; plannedTime: string; visitMinutes: number; travelMinutesBefore: number; reason: string }> };
 type Plan = {
   id: number; title: string; destination: string; startDate: string; days: number; travelers: number;
-  transport: string; notes?: string; createdAt: string;places: PlanPlace[];
+  transport: string; hotelAddress?: string; notes?: string; createdAt: string;places: PlanPlace[];
 };
 type PlanForm = Omit<Plan, "id" | "createdAt" | "places"> & {places: PlanPlace[] };
 
 const emptyForm = (): PlanForm => ({
   title: "New travel plan", destination: "Seoul", startDate: "2026-12-01", days: 2,
-  travelers: 2, transport: "대중교통", notes: "", places: [],
+  travelers: 2, transport: "대중교통", hotelAddress: "", notes: "", places: [],
 });
 
 function renderAiText(text: string): ReactNode[] {
@@ -102,6 +102,8 @@ function App() {
   const [aiRecommendationError, setAiRecommendationError] = useState("");
   const [aiRecommendationsLoading, setAiRecommendationsLoading] = useState(false);
   const [aiItinerarySummary, setAiItinerarySummary] = useState("");
+  const [reconfigureRequest, setReconfigureRequest] = useState("");
+  const [pendingReconfiguration, setPendingReconfiguration] = useState<{ itinerary: ItineraryIdea; places: PlanPlace[]; notes: string } | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -149,13 +151,13 @@ function App() {
   };
 
   const beginNewPlan = () => {
-    setForm(emptyForm()); setEditingId(null); setPlanStep(0); setDraftItinerary(null); setRecommendationDay(1); setWizardPlaceIdeas([]); setWizardPlaceSummary(""); setWizardPlaceError(""); setActiveRegion(""); setAiRegions([]); setAiRecommendationSummary(""); setAiRecommendationError(""); setAiItinerarySummary(""); setInlineSuggestions([]); setInlineSummary(""); setInlineError(""); setMessage(""); setScreen("form");
+    setForm(emptyForm()); setEditingId(null); setPlanStep(0); setDraftItinerary(null); setRecommendationDay(1); setWizardPlaceIdeas([]); setWizardPlaceSummary(""); setWizardPlaceError(""); setPendingReconfiguration(null); setReconfigureRequest(""); setActiveRegion(""); setAiRegions([]); setAiRecommendationSummary(""); setAiRecommendationError(""); setAiItinerarySummary(""); setInlineSuggestions([]); setInlineSummary(""); setInlineError(""); setMessage(""); setScreen("form");
   };
 
   const editPlan = (plan: Plan) => {
     setForm({ title: plan.title, destination: plan.destination, startDate: plan.startDate, days: plan.days,
-      travelers: plan.travelers, transport: plan.transport, notes: plan.notes ?? "", places: plan.places });
-    setEditingId(plan.id); setPlanStep(0); setDraftItinerary(null); setRecommendationDay(1); setWizardPlaceIdeas([]); setWizardPlaceSummary(""); setWizardPlaceError(""); setActiveRegion(""); setAiRecommendationError(""); setAiItinerarySummary(""); setInlineSuggestions([]); setInlineSummary(""); setInlineError(""); setMessage(""); setScreen("form");
+      travelers: plan.travelers, transport: plan.transport, hotelAddress: plan.hotelAddress ?? "", notes: plan.notes ?? "", places: plan.places });
+    setEditingId(plan.id); setPlanStep(0); setDraftItinerary(null); setRecommendationDay(1); setWizardPlaceIdeas([]); setWizardPlaceSummary(""); setWizardPlaceError(""); setPendingReconfiguration(null); setReconfigureRequest(""); setActiveRegion(""); setAiRecommendationError(""); setAiItinerarySummary(""); setInlineSuggestions([]); setInlineSummary(""); setInlineError(""); setMessage(""); setScreen("form");
   };
 
   const loadAiRecommendations = async (force = false) => {
@@ -187,7 +189,7 @@ function App() {
       const draft = await api<ItineraryIdea>("/api/ai/itinerary", {
         method: "POST", body: JSON.stringify({
           destination: form.destination, startDate: form.startDate, days: form.days, travelers: form.travelers,
-          transport: form.transport, notes: "", places: form.places.map(({ name: placeName, dayNumber }) => ({ name: placeName, preferredDay: dayNumber })),
+          transport: form.transport, hotelAddress: form.hotelAddress, notes: "", places: form.places.map(({ name: placeName, dayNumber }) => ({ name: placeName, preferredDay: dayNumber })),
         }),
       });
       setDraftItinerary(draft);
@@ -222,7 +224,7 @@ function App() {
     try {
       const draft = await api<ItineraryIdea>("/api/ai/itinerary", {
         method: "POST", body: JSON.stringify({ destination: form.destination, startDate: form.startDate, days: form.days, travelers: form.travelers,
-          transport: form.transport, notes: "", places: nextPlaces.map(({ name: placeName, dayNumber }) => ({ name: placeName, preferredDay: dayNumber })) }),
+          transport: form.transport, hotelAddress: form.hotelAddress, notes: "", places: nextPlaces.map(({ name: placeName, dayNumber }) => ({ name: placeName, preferredDay: dayNumber })) }),
       });
       setDraftItinerary(draft);
     } catch (error) { setMessage(error instanceof Error ? error.message : "장소는 추가했지만 일정을 다시 구성하지 못했습니다."); }
@@ -245,10 +247,13 @@ function App() {
       const itinerary = await api<ItineraryIdea>("/api/ai/itinerary", {
         method: "POST", body: JSON.stringify({
           destination: form.destination, startDate: form.startDate, days: form.days, travelers: form.travelers,
-          transport: form.transport, notes: form.notes,
+          transport: form.transport, hotelAddress: form.hotelAddress, notes: form.notes,
          places: form.places.map(({ name: placeName, dayNumber }) => ({ name: placeName, preferredDay: dayNumber })),
         }),
       });
+      if (itinerary.constraintsMet === false) {
+        throw new Error(itinerary.warnings?.join(" ") || "요청한 일정 조건을 확인하지 못해 저장을 보류했습니다.");
+      }
       const requestedNames = form.places.map((place) => place.name).sort();
       const scheduledNames = itinerary.places.map((place) => place.name).sort();
       if (requestedNames.length !== scheduledNames.length || requestedNames.some((placeName, index) => placeName !== scheduledNames[index])) {
@@ -267,6 +272,48 @@ function App() {
     } finally { setBusy(false); }
   };
 
+  const previewFullReconfiguration = async () => {
+    if (!selectedPlan) return;
+    setBusy(true); setMessage(""); setPendingReconfiguration(null); setInlineError("");
+    const revisedNotes = [selectedPlan.notes, reconfigureRequest].filter((value) => value?.trim()).join("\n");
+    try {
+      const itinerary = await api<ItineraryIdea>("/api/ai/itinerary", { method: "POST", body: JSON.stringify({
+        destination: selectedPlan.destination, startDate: selectedPlan.startDate, days: selectedPlan.days,
+        travelers: selectedPlan.travelers, transport: selectedPlan.transport, hotelAddress: selectedPlan.hotelAddress,
+        notes: revisedNotes,
+        places: selectedPlan.places.map(({ name: placeName, dayNumber }) => ({ name: placeName, preferredDay: dayNumber })),
+      }) });
+      const requestedNames = selectedPlan.places.map((place) => place.name).sort();
+      const scheduledNames = itinerary.places.map((place) => place.name).sort();
+      if (requestedNames.length !== scheduledNames.length || requestedNames.some((placeName, index) => placeName !== scheduledNames[index])) {
+        throw new Error("AI 일정에 기존 방문 장소가 모두 포함되지 않아 미리보기를 만들지 못했습니다.");
+      }
+      const nextPlaces = itinerary.places.map((place) => ({
+        ...selectedPlan.places.find((existing) => existing.name === place.name),
+        name: place.name, dayNumber: place.dayNumber, plannedTime: place.plannedTime,
+        notes: [`방문 약 ${place.visitMinutes}분`, place.reason, place.travelMinutesBefore > 0 ? `이전 장소에서 이동 약 ${place.travelMinutesBefore}분` : ""].filter(Boolean).join(" · "),
+      }));
+      setPendingReconfiguration({ itinerary, places: nextPlaces, notes: revisedNotes });
+    } catch (error) { setInlineError(error instanceof Error ? error.message : "전체 일정 재구성에 실패했습니다."); }
+    finally { setBusy(false); }
+  };
+
+  const applyFullReconfiguration = async () => {
+    if (!selectedPlan || !pendingReconfiguration) return;
+    setBusy(true); setInlineError("");
+    try {
+      const saved = await api<Plan>(`/api/plans/${selectedPlan.id}`, { method: "PUT", body: JSON.stringify({
+        title: selectedPlan.title, destination: selectedPlan.destination, startDate: selectedPlan.startDate,
+        days: selectedPlan.days, travelers: selectedPlan.travelers, transport: selectedPlan.transport,
+        hotelAddress: selectedPlan.hotelAddress, notes: pendingReconfiguration.notes,
+        places: pendingReconfiguration.places.map(({ name: placeName, dayNumber, plannedTime, notes }) => ({ name: placeName, dayNumber, plannedTime, notes })),
+      }) });
+      setSelectedPlan(saved); setAiItinerarySummary(pendingReconfiguration.itinerary.summary);
+      setPendingReconfiguration(null); setReconfigureRequest(""); await loadPlans();
+    } catch (error) { setInlineError(error instanceof Error ? error.message : "재구성한 일정을 저장하지 못했습니다."); }
+    finally { setBusy(false); }
+  };
+
   const savePlanWithoutAi = async () => {
     setBusy(true); setMessage("");
     try { await persistPlan(form); }
@@ -275,7 +322,7 @@ function App() {
   };
 
   const openPlan = async (id: number) => {
-    try { setSelectedPlan(await api<Plan>(`/api/plans/${id}`)); setActivePlanDay(1); setInsertAfterName(""); setAiItinerarySummary(""); setInlineSuggestions([]); setInlineSummary(""); setInlineError(""); setScreen("plan"); }
+    try { setSelectedPlan(await api<Plan>(`/api/plans/${id}`)); setActivePlanDay(1); setInsertAfterName(""); setAiItinerarySummary(""); setReconfigureRequest(""); setPendingReconfiguration(null); setInlineSuggestions([]); setInlineSummary(""); setInlineError(""); setScreen("plan"); }
     catch (error) { setMessage(error instanceof Error ? error.message : "플랜을 불러오지 못했습니다."); }
   };
 
@@ -303,7 +350,7 @@ function App() {
       const insertIndex = insertAtStart ? 0 : anchorIndex >= 0 ? anchorIndex + 1 : dayPlaces.length;
       const itinerary = await api<ItineraryIdea>("/api/ai/itinerary", { method: "POST", body: JSON.stringify({
         destination: selectedPlan.destination, startDate: selectedPlan.startDate, days: selectedPlan.days,
-        travelers: selectedPlan.travelers, transport: selectedPlan.transport, notes: selectedPlan.notes,
+        travelers: selectedPlan.travelers, transport: selectedPlan.transport, hotelAddress: selectedPlan.hotelAddress, notes: selectedPlan.notes,
         places: [...selectedPlan.places, { name, dayNumber: activePlanDay }].map((place) => ({ name: place.name, preferredDay: place.dayNumber })),
       }) });
       const generated = itinerary.places.find((place) => place.name === name);
@@ -422,7 +469,7 @@ function App() {
       <form className="wizard-card plan-wizard" onSubmit={(event) => { if (planStep === 0) { event.preventDefault(); void loadAiRecommendations(); } else if (planStep === 1) { event.preventDefault(); void prepareDraftItinerary(); } else { void savePlan(event); } }}>
         <div className={`wizard-track wizard-step-${planStep}`}>
           <section className="wizard-slide"><div className="section-heading compact"><span className="section-icon">01</span><div><div role="heading" aria-level={2}>기본 여행 정보</div><p>여행지, 날짜와 이동 방식을 입력해 주세요.</p></div></div>
-            <div className="form-grid wizard-form"><label className="field">플랜 이름<input className="control" value={form.title} onChange={(event) => updateForm("title", event.target.value)} required maxLength={100} /></label><label className="field">여행지<input className="control" value={form.destination} onChange={(event) => updateForm("destination", event.target.value)} required maxLength={120} /></label><label className="field">출발일<input className="control" type="date" value={form.startDate} onChange={(event) => updateForm("startDate", event.target.value)} required /></label><label className="field">여행 기간(일)<input className="control" type="number" min={1} max={30} value={form.days} onChange={(event) => { const days = Math.max(1, Math.min(30, Number(event.target.value) || 1)); setForm((current) => ({ ...current, days,places: current.places.map((place) => ({ ...place, dayNumber: Math.min(place.dayNumber, days) })) })); setNewPlaceDay((current) => Math.min(current, days)); }} required /></label><label className="field">여행 인원<input className="control" type="number" min={1} max={100} value={form.travelers} onChange={(event) => updateForm("travelers", Number(event.target.value))} required /></label><label className="field">이동 수단<select className="control" value={form.transport} onChange={(event) => updateForm("transport", event.target.value)}><option>대중교통</option><option>도보</option><option>자가용</option><option>택시</option></select></label></div>
+            <div className="form-grid wizard-form"><label className="field">플랜 이름<input className="control" value={form.title} onChange={(event) => updateForm("title", event.target.value)} required maxLength={100} /></label><label className="field">여행지<input className="control" value={form.destination} onChange={(event) => updateForm("destination", event.target.value)} required maxLength={120} /></label><label className="field">숙소 주소 (선택)<input className="control" value={form.hotelAddress ?? ""} onChange={(event) => updateForm("hotelAddress", event.target.value)} maxLength={200} placeholder="예: 신주쿠 와싱턴 호텔" /></label><label className="field">출발일<input className="control" type="date" value={form.startDate} onChange={(event) => updateForm("startDate", event.target.value)} required /></label><label className="field">여행 기간(일)<input className="control" type="number" min={1} max={30} value={form.days} onChange={(event) => { const days = Math.max(1, Math.min(30, Number(event.target.value) || 1)); setForm((current) => ({ ...current, days,places: current.places.map((place) => ({ ...place, dayNumber: Math.min(place.dayNumber, days) })) })); setNewPlaceDay((current) => Math.min(current, days)); }} required /></label><label className="field">여행 인원<input className="control" type="number" min={1} max={100} value={form.travelers} onChange={(event) => updateForm("travelers", Number(event.target.value))} required /></label><label className="field">이동 수단<select className="control" value={form.transport} onChange={(event) => updateForm("transport", event.target.value)}><option>대중교통</option><option>도보</option><option>자가용</option><option>택시</option></select></label></div>
           </section>
           <section className="wizard-slide"><div className="section-heading compact"><span className="section-icon">02</span><div><div role="heading" aria-level={2}>가고 싶은 곳</div><p>지역을 고르면 해당 지역의 장소를 추가할 수 있어요.</p></div></div>
             {aiRecommendationsLoading && <div className="ai-recommendation-state" role="status"><span className="ai-loading-spinner"/><strong>AI가 여행지의 최신 정보를 확인하고 있어요</strong><p>지역별 인기 장소를 찾아 이 화면에 표시합니다.</p></div>}
@@ -439,6 +486,7 @@ function App() {
                 <div className="wizard-recommend-days" role="tablist" aria-label="추천받을 날짜">{Array.from({ length: form.days }, (_, i) => i + 1).map((day) => <button type="button" role="tab" aria-selected={recommendationDay === day} className={recommendationDay === day ? "active" : ""} key={day} onClick={() => { setRecommendationDay(day); setPlaceRequest(`${day}일차 동선 근처 점심 맛집 추천해줘`); setWizardPlaceIdeas([]); setWizardPlaceError(""); }}>{day}일차</button>)}</div>
                 <div className="wizard-recommend-form"><input value={placeRequest} onChange={(event) => setPlaceRequest(event.target.value)} onKeyDown={(event) => event.key === "Enter" && (event.preventDefault(), void requestWizardPlaceSuggestions())} placeholder="예: 이 날 동선 근처 점심 맛집 추천해줘"/><button type="button" className="primary-button" disabled={wizardPlaceBusy || !placeRequest.trim()} onClick={() => void requestWizardPlaceSuggestions()}>{wizardPlaceBusy ? "추천 찾는 중…" : "AI 장소 추천받기"}</button></div>
                 <div className="wizard-route-context"><strong>{recommendationDay}일차 초안 동선</strong><span>{draftItinerary?.places.filter((place) => place.dayNumber === recommendationDay).sort((a, b) => a.plannedTime.localeCompare(b.plannedTime)).map((place) => `${place.plannedTime} ${place.name}`).join(" → ") || "이 날짜에 배정된 장소가 없습니다."}</span></div>
+                {draftItinerary?.warnings?.map((warning) => <p className="route-constraint-warning" key={warning}>{warning}</p>)}
                 {wizardPlaceError && <p className="form-message">{wizardPlaceError}</p>}{wizardPlaceSummary && <p className="inline-ai-summary">{wizardPlaceSummary}</p>}
                 {wizardPlaceIdeas.length > 0 && <div className="inline-suggestions">{wizardPlaceIdeas.map((place) => <article key={place.name}><div><strong>{place.name}</strong><p>{place.reason}</p></div><button type="button" className="secondary-button" disabled={draftLoading || form.places.some((chosen) => chosen.name === place.name)} onClick={() => void addWizardPlace(place)}>{form.places.some((chosen) => chosen.name === place.name) ? "추가됨" : `${recommendationDay}일차에 추가`}</button></article>)}</div>}
               </section>
@@ -462,8 +510,17 @@ function App() {
       <div className="plan-detail-grid"><section className="schedule-panel plan-detail"><div className="panel-heading"><div><h2>{activePlanDay}일차 일정</h2><p>{selectedPlan.destination}의 동선을 고려한 하루</p></div><span>{selectedPlan.places.filter((place) => place.dayNumber === activePlanDay).length}곳</span></div>
         {selectedPlan.notes && <p className="plan-notes">{selectedPlan.notes}</p>}{aiItinerarySummary && <p className="ai-itinerary-summary"><strong>AI 일정 안내</strong>{renderAiText(aiItinerarySummary)}<small>AI가 제안한 방문 시각은 일정 초안입니다. 지도 아래 구간별 이동 거리와 시간은 Google Routes 기준입니다.</small></p>}
         <div className="detail-timeline">{selectedPlan.places.filter((place) => place.dayNumber === activePlanDay).sort((a,b) => (a.plannedTime ?? "").localeCompare(b.plannedTime ?? "")).map((place, index) => <article className="detail-timeline-row" key={place.id ?? `${place.name}-${index}`}><time>{place.plannedTime || "시간 미정"}</time><span className="detail-timeline-marker">{index + 1}</span><div><strong>{place.name}</strong><p>{place.notes || "방문 장소"}</p></div><button type="button" aria-label={`${place.name} 삭제`} onClick={() => removePlanPlace(place.name)}>×</button></article>)}{!selectedPlan.places.some((place) => place.dayNumber === activePlanDay) && <p className="muted-copy">이 날짜에 장소가 없습니다. 아래에서 AI 추천이나 직접 추가를 이용하세요.</p>}</div>
-      </section><aside className="plan-detail-aside"><section className="map-card"><div className="map-heading"><strong>오늘의 이동 경로</strong><span>{activePlanDay}일차</span></div><GoogleRouteMap destination={selectedPlan.destination} startDate={dateForDay(selectedPlan.startDate, activePlanDay)} transport={selectedPlan.transport} places={selectedPlan.places.filter((place) => place.dayNumber === activePlanDay).sort((a, b) => (a.plannedTime ?? "").localeCompare(b.plannedTime ?? ""))} /><div className="route-map-caption">Google Routes 경로의 실제 이동 거리와 구간별 예상시간입니다.</div></section>
+      </section><aside className="plan-detail-aside"><section className="map-card"><div className="map-heading"><strong>오늘의 이동 경로</strong><span>{activePlanDay}일차</span></div><GoogleRouteMap destination={selectedPlan.destination} startDate={dateForDay(selectedPlan.startDate, activePlanDay)} transport={selectedPlan.transport} hotelAddress={selectedPlan.hotelAddress} places={selectedPlan.places.filter((place) => place.dayNumber === activePlanDay).sort((a, b) => (a.plannedTime ?? "").localeCompare(b.plannedTime ?? ""))} /><div className="route-map-caption">H는 숙소이며, Google Routes 경로의 실제 구간별 이동거리와 예상시간을 표시합니다.</div></section>
         <section className="modify-card"><div className="modify-heading"><div><h2>일정을 바꾸고 싶나요?</h2><p>장소를 추천받거나 직접 추가해도 기존 일정 순서는 유지합니다.</p></div></div>
+          <section className="full-reconfigure-card"><div><h3>AI로 전체 일정 재구성</h3><p>모든 방문 장소를 유지하면서 Google Routes 이동시간과 새 조건을 반영합니다.</p></div>
+            <textarea value={reconfigureRequest} onChange={(event) => { setReconfigureRequest(event.target.value); setPendingReconfiguration(null); }} placeholder="예: 매일 오후 6시까지 숙소에 돌아오고, 걷는 시간을 줄여줘" maxLength={1000}/>
+            <button type="button" className="primary-button" disabled={busy || !selectedPlan.places.length} onClick={() => void previewFullReconfiguration()}>{busy && !pendingReconfiguration ? "AI와 Google Routes로 다시 계산 중…" : "전체 재구성 미리보기"}</button>
+            {pendingReconfiguration && <div className="reconfigure-preview"><strong>{pendingReconfiguration.itinerary.routeOptimized ? "Google Routes 이동시간 반영 완료" : "경로 최적화를 확인하지 못했어요"}</strong><p>{pendingReconfiguration.itinerary.summary}</p>
+              {pendingReconfiguration.itinerary.warnings?.map((warning) => <p className="route-constraint-warning" key={warning}>{warning}</p>)}
+              <div className="reconfigure-preview-days">{Array.from({ length: selectedPlan.days }, (_, dayIndex) => dayIndex + 1).map((day) => <div key={day}><b>{day}일차</b><span>{pendingReconfiguration.places.filter((place) => place.dayNumber === day).sort((a, b) => (a.plannedTime ?? "").localeCompare(b.plannedTime ?? "")).map((place) => `${place.plannedTime} ${place.name}`).join(" → ") || "장소 없음"}</span></div>)}</div>
+              <div className="reconfigure-preview-actions"><button type="button" className="secondary-button" onClick={() => setPendingReconfiguration(null)}>취소</button><button type="button" className="primary-button" disabled={busy || pendingReconfiguration.itinerary.constraintsMet === false} onClick={() => void applyFullReconfiguration()}>이 일정으로 저장</button></div>
+            </div>}
+          </section>
           <label className="insert-position-control">추천 장소를 넣을 위치<select className="control" value={insertAfterName} onChange={(event) => setInsertAfterName(event.target.value)}><option value="">{activePlanDay}일차 마지막에 추가</option><option value="__START__">{activePlanDay}일차 시작에 추가</option>{selectedPlan.places.filter((place) => place.dayNumber === activePlanDay).sort((a,b) => (a.plannedTime ?? "").localeCompare(b.plannedTime ?? "")).map((place, index) => <option key={place.name} value={place.name}>{index + 1}번 {place.name} 다음</option>)}</select></label>
           <textarea value={inlineRequest} onChange={(event) => setInlineRequest(event.target.value)} placeholder="예: 2번 근처에 맛집 추천해줘"/>
           <div className="inline-place-add"><input value={inlinePlace} onChange={(event) => setInlinePlace(event.target.value)} placeholder="장소 직접 추가"/><button type="button" className="secondary-button" disabled={busy || !inlinePlace.trim()} onClick={() => { const placeName = inlinePlace.trim(); if (placeName) { void addPlanPlace(placeName, "직접 추가"); setInlinePlace(""); } }}>＋ 추가</button><button type="button" className="primary-button" disabled={inlineBusy || !inlineRequest.trim()} onClick={() => void requestPlanPlaceSuggestions()}>{inlineBusy ? "추천 찾는 중…" : "AI에게 물어보기"}</button></div>

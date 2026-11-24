@@ -33,6 +33,7 @@ public class AiPlannerController {
     public record ItineraryRequest(@NotBlank @Size(max = 120) String destination,
                                    @NotNull LocalDate startDate, @Min(1) @Max(30) int days,
                                    @Min(1) @Max(100) int travelers, @NotBlank @Size(max = 30) String transport,
+                                   @Size(max = 200) String hotelAddress,
                                    @Size(max = 1000) String notes,
                                    @NotEmpty @Size(max = 30) List<@NotNull @Valid RequestedPlace> places) {}
     public record RequestedPlace(@NotBlank @Size(max = 150) String name, @Min(1) Integer preferredDay) {}
@@ -49,10 +50,10 @@ public class AiPlannerController {
     }
 
     @PostMapping("/itinerary")
-    public AiPlannerService.Itinerary itinerary(@Valid @RequestBody ItineraryRequest request, HttpSession session) {
+    public ItineraryRouteOptimizer.Itinerary itinerary(@Valid @RequestBody ItineraryRequest request, HttpSession session) {
         auth.currentUser(session);
         return planner.createItinerary(new AiPlannerService.ItineraryRequest(request.destination(), request.startDate(),
-                request.days(), request.travelers(), request.transport(), request.places().stream()
+                request.days(), request.travelers(), request.transport(), request.hotelAddress(), request.places().stream()
                 .map(place -> new AiPlannerService.RequestedPlace(place.name(), place.preferredDay())).toList(), request.notes()));
     }
 

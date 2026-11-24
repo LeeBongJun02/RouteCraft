@@ -27,6 +27,8 @@ public class TravelPlan {
     private int travelers;
     @Column(nullable = false, length = 30)
     private String transport;
+    @Column(length = 200)
+    private String hotelAddress;
     @Column(length = 1000)
     private String notes;
     @Column(nullable = false)
@@ -39,9 +41,9 @@ public class TravelPlan {
 
     protected TravelPlan() {}
     public TravelPlan(UserAccount owner, String title, String destination, LocalDate startDate,
-                      int days, int travelers, String transport, String notes) {
+                      int days, int travelers, String transport, String hotelAddress, String notes) {
         this.owner = owner; this.title = title; this.destination = destination; this.startDate = startDate;
-        this.days = days; this.travelers = travelers; this.transport = transport; this.notes = notes;
+        this.days = days; this.travelers = travelers; this.transport = transport; this.hotelAddress = hotelAddress; this.notes = notes;
     }
     public void replacePlaces(List<PlaceInput> inputs) {
         places.clear();
@@ -52,9 +54,9 @@ public class TravelPlan {
         updatedAt = LocalDateTime.now();
     }
     public void update(String title, String destination, LocalDate startDate, int days,
-                       int travelers, String transport, String notes, List<PlaceInput> inputs) {
+                       int travelers, String transport, String hotelAddress, String notes, List<PlaceInput> inputs) {
         this.title = title; this.destination = destination; this.startDate = startDate; this.days = days;
-        this.travelers = travelers; this.transport = transport; this.notes = notes; replacePlaces(inputs);
+        this.travelers = travelers; this.transport = transport; this.hotelAddress = hotelAddress; this.notes = notes; replacePlaces(inputs);
     }
     public Long getId() { return id; }
     public UserAccount getOwner() { return owner; }
@@ -64,6 +66,7 @@ public class TravelPlan {
     public int getDays() { return days; }
     public int getTravelers() { return travelers; }
     public String getTransport() { return transport; }
+    public String getHotelAddress() { return hotelAddress; }
     public String getNotes() { return notes; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }
