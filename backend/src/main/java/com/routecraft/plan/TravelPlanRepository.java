@@ -7,4 +7,5 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface TravelPlanRepository extends JpaRepository<TravelPlan, Long> {
     List<TravelPlan> findAllByOwner_IdOrderByStartDateDesc(Long ownerId);
     Optional<TravelPlan> findByIdAndOwner_Id(Long id, Long ownerId);
+    void deleteAllByOwner_Id(Long ownerId);
 }

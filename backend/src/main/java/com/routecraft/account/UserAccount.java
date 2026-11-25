@@ -28,4 +28,9 @@ public class UserAccount {
     public String getEmail() { return email; }
     public String getPasswordHash() { return passwordHash; }
     public LocalDateTime getCreatedAt() { return createdAt; }
+    public void updateProfile(String name, String email) {
+        this.name = name;
+        this.email = email;
+    }
+    public void updatePasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
 }

@@ -9,7 +9,7 @@ type RegionIdea = { name: string; reason?: string; lat?: number; lng?: number;pl
 type ItineraryIdea = { summary: string; routeOptimized?: boolean; constraintsMet?: boolean; warnings?: string[]; places: Array<{ name: string; dayNumber: number; plannedTime: string; visitMinutes: number; travelMinutesBefore: number; reason: string }> };
 type Plan = {
   id: number; title: string; destination: string; startDate: string; days: number; travelers: number;
-  transport: string; hotelAddress?: string; notes?: string; createdAt: string;places: PlanPlace[];
+  transport: string; hotelAddress?: string; notes?: string; createdAt: string; updatedAt?: string;places: PlanPlace[];
 };
 type PlanForm = Omit<Plan, "id" | "createdAt" | "places"> & {places: PlanPlace[] };
 
@@ -75,6 +75,16 @@ function App() {
   const [screen, setScreen] = useState<"welcome" | "auth" | "home" | "mypage" | "form" | "plan">("welcome");
   const [authMode, setAuthMode] = useState<"login" | "register">("register");
   const [user, setUser] = useState<User | null>(null);
+  const [profileEditing, setProfileEditing] = useState(false);
+  const [profileName, setProfileName] = useState("");
+  const [profileEmail, setProfileEmail] = useState("");
+  const [passwordEditing, setPasswordEditing] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [deletePassword, setDeletePassword] = useState("");
+  const [accountDeleting, setAccountDeleting] = useState(false);
+  const [myPageFilter, setMyPageFilter] = useState<"all" | "upcoming" | "ongoing" | "completed">("all");
   const [plans, setPlans] = useState<Plan[]>([]);
   const [selectedPlan, setSelectedPlan] = useState<Plan | null>(null);
   const [form, setForm] = useState<PlanForm>(emptyForm);
@@ -148,6 +158,48 @@ function App() {
   const logout = async () => {
     await api<void>("/api/auth/logout", { method: "POST" });
     setUser(null); setPlans([]); setScreen("welcome");
+  };
+
+  const saveProfile = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!user) return;
+    setBusy(true); setMessage("");
+    try {
+      const updated = await api<User>("/api/auth/me", {
+        method: "PUT", body: JSON.stringify({ name: profileName, email: profileEmail }),
+      });
+      setUser(updated); setProfileEditing(false); setMessage("계정 정보를 저장했습니다.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "계정 정보를 저장하지 못했습니다.");
+    } finally { setBusy(false); }
+  };
+
+  const changePassword = async (event: FormEvent) => {
+    event.preventDefault();
+    if (newPassword !== confirmPassword) { setMessage("새 비밀번호와 확인 값이 일치하지 않습니다."); return; }
+    setBusy(true); setMessage("");
+    try {
+      await api<void>("/api/auth/me/password", {
+        method: "PUT", body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      setCurrentPassword(""); setNewPassword(""); setConfirmPassword(""); setPasswordEditing(false);
+      setMessage("비밀번호를 변경했습니다.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "비밀번호를 변경하지 못했습니다.");
+    } finally { setBusy(false); }
+  };
+
+  const deleteAccount = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!window.confirm("회원탈퇴 시 계정과 저장된 모든 여행 플랜이 삭제되며 복구할 수 없습니다. 계속할까요?")) return;
+    setBusy(true); setMessage("");
+    try {
+      await api<void>("/api/auth/me", { method: "DELETE", body: JSON.stringify({ currentPassword: deletePassword }) });
+      setUser(null); setPlans([]); setSelectedPlan(null); setDeletePassword(""); setScreen("welcome");
+      window.alert("회원탈퇴가 완료되었습니다.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "회원탈퇴를 처리하지 못했습니다.");
+    } finally { setBusy(false); }
   };
 
   const beginNewPlan = () => {
@@ -423,6 +475,13 @@ function App() {
   };
   const regionChoices = aiRegions;
   const selectedRegion = regionChoices.find((region) => region.name === activeRegion) ?? regionChoices[0];
+  const currentDate = new Date();
+  const today = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, "0")}-${String(currentDate.getDate()).padStart(2, "0")}`;
+  const planStatus = (plan: Plan) => {
+    const lastDay = dateForDay(plan.startDate, plan.days);
+    return lastDay < today ? "completed" : plan.startDate > today ? "upcoming" : "ongoing";
+  };
+  const visibleMyPagePlans = myPageFilter === "all" ? plans : plans.filter((plan) => planStatus(plan) === myPageFilter);
 
   return <div className="app-shell">
     <header className="topbar">
@@ -456,11 +515,15 @@ function App() {
       <section className="plan-grid">{plans.length ? plans.map((plan) => <PlanCard key={plan.id} plan={plan} onOpen={() => void openPlan(plan.id)} />) : <div className="empty-card"><h2>아직 저장한 플랜이 없어요</h2><p>첫 여행의 날짜와 방문 장소를 기록해 보세요.</p><button className="primary-button" onClick={beginNewPlan}>여행 플랜 만들기</button></div>}</section>
     </main>}
 
-    {screen === "mypage" && <main className="setup-main"><div className="wizard-heading"><span className="eyebrow">계정 정보</span><h1 className="page-title">마이페이지</h1><p>내 계정과 저장된 여행 플랜을 관리하세요.</p></div>
-      {user && <section className="profile-card"><div className="profile-avatar">{user.name.slice(0, 1)}</div><div><h2>{user.name}</h2><p>{user.email}</p></div><span className="profile-count">저장한 플랜 <strong>{plans.length}</strong></span></section>}
-      <div className="mypage-heading"><h2>내 여행 플랜</h2><button className="secondary-button" onClick={beginNewPlan}>＋ 새 플랜</button></div>
+    {screen === "mypage" && <main className="setup-main mypage-main"><div className="wizard-heading"><span className="eyebrow">계정 정보</span><h1 className="page-title">마이페이지</h1><p>내 계정 정보와 여행 플랜을 한곳에서 관리하세요.</p></div>
+      {user && <section className="profile-card mypage-profile"><div className="profile-avatar">{user.name.slice(0, 1).toUpperCase()}</div>{profileEditing ? <form className="profile-edit-form" onSubmit={saveProfile}><label className="field">이름<input className="control" value={profileName} onChange={(event) => setProfileName(event.target.value)} maxLength={60} required /></label><label className="field">이메일<input className="control" type="email" value={profileEmail} onChange={(event) => setProfileEmail(event.target.value)} maxLength={190} required /></label><div className="profile-edit-actions"><button type="button" className="secondary-button" disabled={busy} onClick={() => { setProfileEditing(false); setMessage(""); }}>취소</button><button className="primary-button" disabled={busy}>{busy ? "저장 중…" : "변경사항 저장"}</button></div></form> : <><div className="profile-details"><h2>{user.name}</h2><p>{user.email}</p><button type="button" className="text-button" onClick={() => { setProfileName(user.name); setProfileEmail(user.email); setMessage(""); setProfileEditing(true); }}>계정 정보 수정</button></div><span className="profile-count">저장한 플랜 <strong>{plans.length}</strong></span></>}</section>}
+      <section className="security-card"><div className="security-card-heading"><div><h2>비밀번호</h2><p>계정 보안을 위해 현재 비밀번호를 확인한 뒤 변경합니다.</p></div>{!passwordEditing && <button type="button" className="secondary-button" onClick={() => { setMessage(""); setPasswordEditing(true); }}>비밀번호 변경</button>}</div>{passwordEditing && <form className="password-change-form" onSubmit={changePassword}><label className="field">현재 비밀번호<input className="control" type="password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} autoComplete="current-password" required /></label><label className="field">새 비밀번호<input className="control" type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} autoComplete="new-password" minLength={8} maxLength={72} required /><small>8자 이상 입력해 주세요.</small></label><label className="field">새 비밀번호 확인<input className="control" type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} autoComplete="new-password" minLength={8} maxLength={72} required /></label><div className="profile-edit-actions"><button type="button" className="secondary-button" disabled={busy} onClick={() => { setPasswordEditing(false); setCurrentPassword(""); setNewPassword(""); setConfirmPassword(""); setMessage(""); }}>취소</button><button className="primary-button" disabled={busy}>{busy ? "변경 중…" : "비밀번호 저장"}</button></div></form>}</section>
+      <section className="mypage-stats" aria-label="여행 플랜 요약"><article><span>전체 플랜</span><strong>{plans.length}</strong></article><article><span>예정된 여행</span><strong>{plans.filter((plan) => planStatus(plan) === "upcoming").length}</strong></article><article><span>다녀온 여행</span><strong>{plans.filter((plan) => planStatus(plan) === "completed").length}</strong></article></section>
+      <div className="mypage-heading"><div><h2>내 여행 플랜</h2><p>플랜을 선택하면 일정 상세와 수정 화면을 열 수 있어요.</p></div><button className="secondary-button" onClick={beginNewPlan}>＋ 새 플랜</button></div>
       {message && <p className="form-message">{message}</p>}
-      <section className="plan-grid">{plans.length ? plans.map((plan) => <PlanCard key={plan.id} plan={plan} onOpen={() => void openPlan(plan.id)} />) : <div className="empty-card"><p>저장된 플랜이 없습니다.</p><button className="primary-button" onClick={beginNewPlan}>첫 플랜 만들기</button></div>}</section>
+      <div className="mypage-filters" role="tablist" aria-label="여행 플랜 필터">{([ ["all", "전체"], ["upcoming", "예정"], ["ongoing", "여행 중"], ["completed", "완료"] ] as const).map(([key, label]) => <button type="button" role="tab" aria-selected={myPageFilter === key} className={myPageFilter === key ? "active" : ""} key={key} onClick={() => setMyPageFilter(key)}>{label}<span>{key === "all" ? plans.length : plans.filter((plan) => planStatus(plan) === key).length}</span></button>)}</div>
+      <section className="plan-grid">{visibleMyPagePlans.length ? visibleMyPagePlans.map((plan) => <PlanCard key={plan.id} plan={plan} onOpen={() => void openPlan(plan.id)} />) : <div className="empty-card"><p>{plans.length ? "이 분류에 해당하는 여행 플랜이 없습니다." : "저장된 플랜이 없습니다."}</p><button className="primary-button" onClick={beginNewPlan}>{plans.length ? "새 여행 플랜 만들기" : "첫 플랜 만들기"}</button></div>}</section>
+      <section className="account-danger-zone"><div><h2>회원탈퇴</h2><p>탈퇴하면 계정과 저장된 여행 플랜이 모두 삭제되며 복구할 수 없습니다.</p></div>{accountDeleting ? <form className="account-delete-form" onSubmit={deleteAccount}><label className="field">계속하려면 현재 비밀번호를 입력하세요<input className="control" type="password" value={deletePassword} onChange={(event) => setDeletePassword(event.target.value)} autoComplete="current-password" required /></label><div className="profile-edit-actions"><button type="button" className="secondary-button" disabled={busy} onClick={() => { setAccountDeleting(false); setDeletePassword(""); setMessage(""); }}>취소</button><button className="danger-confirm-button" disabled={busy}>{busy ? "탈퇴 처리 중…" : "계정 및 플랜 삭제"}</button></div></form> : <button type="button" className="danger-outline-button" onClick={() => { setMessage(""); setAccountDeleting(true); }}>회원탈퇴</button>}</section>
     </main>}
 
     {screen === "form" && <main className="setup-main wizard-main">
