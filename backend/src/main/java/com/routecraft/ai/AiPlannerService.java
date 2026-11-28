@@ -92,6 +92,7 @@ public class AiPlannerService {
                 + "Recommend 3 to 5 places matching the user's request, suitable for the current route and transport. "
                 + "The selectedPlaces array is the current day's route in chronological visit order. "
                 + "If the request refers to a numbered stop such as '2번 근처', treat that stop as the geographic anchor and search its immediate neighborhood; do not place or recommend a venue elsewhere in the destination. "
+                + "If the request names a specific venue as an anchor (for example, 'restaurants near Senso-ji'), recommend restaurants within a short walk of that exact venue and prioritize geographic proximity over popularity. The destination may include the anchor region as additional context. "
                 + "Never invent a venue or claim an unverified opening time. Exclude places already in selectedPlaces. "
                 + "If a nearby match cannot be verified, say so in the summary instead of silently suggesting a distant alternative. "
                 + "Return concise Korean reasons and the exact venue name for Google Maps search.";
