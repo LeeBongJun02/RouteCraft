@@ -97,6 +97,8 @@ function App() {
   const [nearbyRestaurantSummary, setNearbyRestaurantSummary] = useState("");
   const [nearbyRestaurantError, setNearbyRestaurantError] = useState("");
   const [nearbyRestaurantBusy, setNearbyRestaurantBusy] = useState(false);
+  const [nearbyRestaurantFromCache, setNearbyRestaurantFromCache] = useState(false);
+  const nearbyRestaurantCache = useRef(new Map<string, { summary: string; places: PlaceIdea[]; savedAt: number }>());
   const recommendationCache = useRef(new Map<string, { summary: string; regions: RegionIdea[] }>());
   const [activePlanDay, setActivePlanDay] = useState(1);
   const [inlineRequest, setInlineRequest] = useState("");
@@ -130,6 +132,20 @@ function App() {
       setScreen("home");
     }).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!nearbyRestaurantAnchor) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setNearbyRestaurantAnchor("");
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [nearbyRestaurantAnchor]);
 
   const startAuth = (mode: "login" | "register") => {
     setAuthMode(mode);
@@ -251,16 +267,26 @@ function App() {
     } finally { setDraftLoading(false); }
   };
 
-  const requestNearbyRestaurants = async (anchor: string) => {
+  const requestNearbyRestaurants = async (anchor: string, forceRefresh = false) => {
     const day = newPlaceDay;
     const routePlaces = form.places.filter((place) => place.dayNumber === day).map((place) => place.name);
-    setNearbyRestaurantAnchor(anchor); setNearbyRestaurantDay(day); setNearbyRestaurantBusy(true);
+    const cacheKey = JSON.stringify([form.destination.trim(), activeRegion, anchor, form.transport]);
+    const cached = nearbyRestaurantCache.current.get(cacheKey);
+    setNearbyRestaurantAnchor(anchor); setNearbyRestaurantDay(day);
     setNearbyRestaurantError(""); setNearbyRestaurantIdeas([]); setNearbyRestaurantSummary("");
+    if (!forceRefresh && cached && Date.now() - cached.savedAt < 30 * 60 * 1000) {
+      setNearbyRestaurantIdeas(cached.places); setNearbyRestaurantSummary(cached.summary);
+      setNearbyRestaurantFromCache(true); setNearbyRestaurantBusy(false);
+      return;
+    }
+    setNearbyRestaurantFromCache(false); setNearbyRestaurantBusy(true);
     try {
       const result = await api<{ summary: string; places: PlaceIdea[] }>("/api/ai/place-suggestions", {
         method: "POST", body: JSON.stringify({ destination: `${form.destination}, ${activeRegion}`, request: `${anchor} \ubc14\ub85c \uadfc\ucc98 \ub3c4\ubcf4 \uc774\ub3d9 \uac00\ub2a5\ud55c \uc2e4\uc81c \ub9db\uc9d1\uc744 \ucd94\ucc9c\ud574\uc918. ${day}\uc77c\ucc28\uc5d0 \ubc29\ubb38\ud560 \uc7a5\uc18c\uc57c. \ub2e4\ub978 \uc9c0\uc5ed\uc758 \uc720\uba85 \ub9db\uc9d1\ubcf4\ub2e4 \uc774 \uc7a5\uc18c\uc5d0\uc11c \uac00\uae4c\uc6b4 \uacf3\uc744 \uc6b0\uc120\ud574\uc918.`, transport: form.transport, selectedPlaces: [anchor, ...routePlaces] }),
       });
+      nearbyRestaurantCache.current.set(cacheKey, { ...result, savedAt: Date.now() });
       setNearbyRestaurantSummary(result.summary); setNearbyRestaurantIdeas(result.places);
+      setNearbyRestaurantFromCache(false);
     } catch (error) { setNearbyRestaurantError(error instanceof Error ? error.message : "\uc8fc\ubcc0 \ub9db\uc9d1\uc744 \ubd88\ub7ec\uc624\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4."); }
     finally { setNearbyRestaurantBusy(false); }
   };
@@ -530,7 +556,6 @@ function App() {
                 const showingRestaurants = nearbyRestaurantAnchor === placeName;
                 return <article className="suggested-place-card" key={placeName}>
                   <div className="suggested-place-main-row"><button type="button" className={`suggested-place-main ${selected ? "selected" : ""}`} onClick={() => toggleSuggestedPlace(placeName)}><span>{selected ? "\u2713" : "+"}</span><span>{placeName}{reason && <small>{renderAiText(reason)}</small>}</span></button><button type="button" className="suggested-nearby-button" disabled={nearbyRestaurantBusy} aria-expanded={showingRestaurants} onClick={() => void requestNearbyRestaurants(placeName)}>{nearbyRestaurantBusy && showingRestaurants ? "\ub9db\uc9d1 \ucc3e\ub294 \uc911\u2026" : "\ud83c\udf7d\ufe0f \uadfc\ucc98 \ub9db\uc9d1"}</button></div>
-                  {showingRestaurants && <div className="nearby-restaurant-results">{nearbyRestaurantBusy && <p className="muted-copy">{placeName} \uadfc\ucc98 \ub9db\uc9d1\uc744 \ucc3e\uace0 \uc788\uc5b4\uc694\u2026</p>}{nearbyRestaurantError && <p className="form-message">{nearbyRestaurantError}</p>}{nearbyRestaurantSummary && <p className="nearby-restaurant-summary">{nearbyRestaurantSummary}</p>}{nearbyRestaurantIdeas.length > 0 && <div className="inline-suggestions">{nearbyRestaurantIdeas.map((idea) => { const added = form.places.some((place) => place.name === idea.name); return <article key={idea.name}><div><strong>{idea.name}</strong><p>{renderAiText(idea.reason)}</p></div><button type="button" className="secondary-button" disabled={added} onClick={() => addNearbyRestaurant(idea)}>{added ? "\ucd94\uac00\ub428" : `${nearbyRestaurantDay}\uc77c\ucc28\uc5d0 \ucd94\uac00`}</button></article>; })}</div>}</div>}
                 </article>;
               })}</div><label className="field region-day-select">방문 날짜<select className="control" value={newPlaceDay} onChange={(event) => setNewPlaceDay(Number(event.target.value))}>{Array.from({ length: form.days }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}일차</option>)}</select></label></aside></div>}
             {!aiRecommendationsLoading && !aiRecommendationError && !selectedRegion && <div className="ai-recommendation-state"><strong>추천 장소가 아직 없어요</strong><p>기본 정보로 돌아가 AI 추천 장소를 불러오거나 여행지를 확인해 주세요.</p><button type="button" className="secondary-button" onClick={() => void loadAiRecommendations()}>AI 추천 장소 불러오기</button></div>}
@@ -556,6 +581,19 @@ function App() {
         <div className="wizard-footer"><button type="button" className="secondary-button" onClick={() => planStep === 0 ? setScreen("home") : setPlanStep(planStep - 1)}>{planStep === 0 ? "취소" : "이전"}</button><span>STEP {planStep + 1} / 3</span>{planStep < 2 ? <button type="button" className="primary-button" disabled={planStep === 0 ? aiRecommendationsLoading : draftLoading || !form.places.length} onClick={() => planStep === 0 ? void loadAiRecommendations() : void prepareDraftItinerary()}>{draftLoading && planStep === 1 && <span className="ai-loading-spinner wizard-button-spinner"/>}{planStep === 0 ? aiRecommendationsLoading ? "추천 장소 찾는 중…" : "장소 선택으로 →" : draftLoading ? "AI가 일차별 순서 구성 중…" : "다음 →"}</button> : <div className="plan-save-actions"><button type="button" className="secondary-button" disabled={busy} onClick={() => void savePlanWithoutAi()}>그대로 저장</button><button type="submit" className="primary-button" disabled={busy || draftLoading || !form.places.length}>{busy ? "AI가 일정 생성 중…" : draftLoading ? "일차별 동선 갱신 중…" : "AI 일정 생성 및 저장"}</button></div>}</div>
       </form>
     </main>}
+    {screen === "form" && nearbyRestaurantAnchor && <div className="restaurant-modal-backdrop" onClick={() => setNearbyRestaurantAnchor("")}>
+      <section className="restaurant-modal" role="dialog" aria-modal="true" aria-labelledby="restaurant-modal-title" onClick={(event) => event.stopPropagation()}>
+        <header className="restaurant-modal-header"><div><span className="eyebrow">{activeRegion} · {nearbyRestaurantDay}일차</span><h2 id="restaurant-modal-title">{nearbyRestaurantAnchor} 근처 맛집</h2><p>추천을 일정에 추가하면 해당 일차 동선에 반영됩니다.</p></div><button type="button" className="restaurant-modal-close" aria-label="닫기" onClick={() => setNearbyRestaurantAnchor("")}>×</button></header>
+        <div className="restaurant-modal-tools">{nearbyRestaurantFromCache && <span>이전에 불러온 추천</span>}<button type="button" className="secondary-button" disabled={nearbyRestaurantBusy} onClick={() => void requestNearbyRestaurants(nearbyRestaurantAnchor, true)}>{nearbyRestaurantBusy ? "새 추천 찾는 중…" : "새로 추천받기"}</button></div>
+        <div className="restaurant-modal-body" aria-live="polite">
+          {nearbyRestaurantBusy && <div className="restaurant-modal-status"><span className="ai-loading-spinner"/><p>장소 주변의 맛집을 찾고 있어요…</p></div>}
+          {nearbyRestaurantError && <p className="form-message">{nearbyRestaurantError}</p>}
+          {nearbyRestaurantSummary && <p className="nearby-restaurant-summary">{renderAiText(nearbyRestaurantSummary)}</p>}
+          {nearbyRestaurantIdeas.length > 0 && <div className="restaurant-modal-list">{nearbyRestaurantIdeas.map((idea) => { const added = form.places.some((place) => place.name === idea.name); return <article className="restaurant-modal-item" key={idea.name}><div><strong>{idea.name}</strong><p>{renderAiText(idea.reason)}</p></div><button type="button" className={added ? "secondary-button added" : "primary-button"} disabled={added} onClick={() => addNearbyRestaurant(idea)}>{added ? "추가됨" : `${nearbyRestaurantDay}일차에 추가`}</button></article>; })}</div>}
+          {!nearbyRestaurantBusy && !nearbyRestaurantError && nearbyRestaurantIdeas.length === 0 && <p className="restaurant-modal-empty">추천 결과가 없어요. 새로 추천받기를 눌러 다시 찾아보세요.</p>}
+        </div>
+      </section>
+    </div>}
     {screen === "plan" && selectedPlan && <main className="itinerary-main"><div className="itinerary-header"><div><button className="back-link" onClick={() => setScreen("home")}>← 내 여행으로</button><h1 className="page-title">{selectedPlan.title}</h1><p>{selectedPlan.destination} · {selectedPlan.days}일 · {selectedPlan.travelers}명 · {selectedPlan.transport}</p></div><div className="plan-actions"><button className="secondary-button" onClick={() => editPlan(selectedPlan)}>수정</button><button className="delete-button" onClick={() => void deletePlan(selectedPlan)}>삭제</button></div></div>
       <div className="plan-date-line">▢ {selectedPlan.startDate} 출발 <span>· {selectedPlan.days}박 {selectedPlan.days + 1}일 · {selectedPlan.travelers}명</span></div>
       <div className="plan-day-place-groups">{Array.from({ length: selectedPlan.days }, (_, i) => i + 1).map((day) => <div className="plan-day-place-row" key={day}><strong>{day}일차</strong><div className="plan-place-chips">{selectedPlan.places.filter((place) => place.dayNumber === day).sort((a,b) => (a.plannedTime ?? "").localeCompare(b.plannedTime ?? "")).map((place) => <button type="button" className="plan-place-chip" key={place.id ?? place.name} onClick={() => { setActivePlanDay(day); setInsertAfterName(place.name); }}>{place.name}</button>)}</div><button type="button" className="day-food-recommend-button" disabled={inlineBusy} onClick={() => void requestPlanPlaceSuggestions(`${day}일차 동선 근처 맛집 추천해줘`, day)}>＋ 이 날의 맛집 AI 추천</button></div>)}</div>
