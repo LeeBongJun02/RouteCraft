@@ -66,7 +66,7 @@ export default function GoogleRouteMap({ destination, startDate, transport, hote
     let cancelled = false;
     overlays.current.forEach((overlay) => overlay.setMap(null));
     overlays.current = [];
-    setError(""); setLegs([]); setLoading(places.length > 1);
+    setError(""); setLegs([]); setLoading(places.length + (hotelAddress?.trim() ? 1 : 0) > 1);
 
     void (async () => {
       const google = await loadGoogleMaps(apiKey);
