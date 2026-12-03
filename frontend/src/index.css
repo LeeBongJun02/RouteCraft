@@ -656,6 +656,11 @@ button { cursor: pointer; }
 .full-reconfigure-card h3 { margin: 0; color: var(--navy); font-size: 14px; }
 .full-reconfigure-card p { margin: 5px 0 0; color: var(--muted); font-size: 11px; line-height: 1.55; }
 .full-reconfigure-card > textarea { min-height: 82px; padding: 11px; resize: vertical; border: 1px solid var(--line); border-radius: 9px; font: inherit; font-size: 12px; }
+.reconfigure-new-places-toggle { display: flex; align-items: flex-start; gap: 10px; padding: 11px 12px; border: 1px solid #dce7f6; border-radius: 9px; color: var(--text); background: white; cursor: pointer; }
+.reconfigure-new-places-toggle input { width: 16px; height: 16px; flex: 0 0 auto; margin: 1px 0 0; accent-color: var(--blue); }
+.reconfigure-new-places-toggle span { display: grid; gap: 4px; }
+.reconfigure-new-places-toggle strong { color: var(--navy); font-size: 11px; }
+.reconfigure-new-places-toggle small { color: var(--muted); font-size: 10px; line-height: 1.45; }
 .full-reconfigure-card > .primary-button { min-height: 42px; }
 .reconfigure-preview { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid #dce7f6; }
 .reconfigure-preview > strong { color: var(--navy); font-size: 12px; }

@@ -35,6 +35,7 @@ public class AiPlannerController {
                                    @Min(1) @Max(100) int travelers, @NotBlank @Size(max = 30) String transport,
                                    @Size(max = 200) String hotelAddress,
                                    @Size(max = 1000) String notes,
+                                   boolean allowNewPlaces,
                                    @NotEmpty @Size(max = 30) List<@NotNull @Valid RequestedPlace> places) {}
     public record RequestedPlace(@NotBlank @Size(max = 150) String name, @Min(1) Integer preferredDay) {}
     public record PlaceSuggestionRequest(@NotBlank @Size(max = 120) String destination,
@@ -53,7 +54,7 @@ public class AiPlannerController {
     public ItineraryRouteOptimizer.Itinerary itinerary(@Valid @RequestBody ItineraryRequest request, HttpSession session) {
         auth.currentUser(session);
         return planner.createItinerary(new AiPlannerService.ItineraryRequest(request.destination(), request.startDate(),
-                request.days(), request.travelers(), request.transport(), request.hotelAddress(), request.places().stream()
+                request.days(), request.travelers(), request.transport(), request.hotelAddress(), request.allowNewPlaces(), request.places().stream()
                 .map(place -> new AiPlannerService.RequestedPlace(place.name(), place.preferredDay())).toList(), request.notes()));
     }
 

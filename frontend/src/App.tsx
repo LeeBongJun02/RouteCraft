@@ -115,6 +115,7 @@ function App() {
   const [aiRecommendationsLoading, setAiRecommendationsLoading] = useState(false);
   const [aiItinerarySummary, setAiItinerarySummary] = useState("");
   const [reconfigureRequest, setReconfigureRequest] = useState("");
+  const [allowNewReconfigurePlaces, setAllowNewReconfigurePlaces] = useState(false);
   const [pendingReconfiguration, setPendingReconfiguration] = useState<{ itinerary: ItineraryIdea; places: PlanPlace[]; notes: string } | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [name, setName] = useState("");
@@ -345,12 +346,21 @@ function App() {
       const itinerary = await api<ItineraryIdea>("/api/ai/itinerary", { method: "POST", body: JSON.stringify({
         destination: selectedPlan.destination, startDate: selectedPlan.startDate, days: selectedPlan.days,
         travelers: selectedPlan.travelers, transport: selectedPlan.transport, hotelAddress: selectedPlan.hotelAddress,
-        notes: revisedNotes,
+        notes: revisedNotes, allowNewPlaces: allowNewReconfigurePlaces,
         places: selectedPlan.places.map(({ name: placeName, dayNumber }) => ({ name: placeName, preferredDay: dayNumber })),
       }) });
       const requestedNames = selectedPlan.places.map((place) => place.name).sort();
       const scheduledNames = itinerary.places.map((place) => place.name).sort();
-      if (requestedNames.length !== scheduledNames.length || requestedNames.some((placeName, index) => placeName !== scheduledNames[index])) {
+      const requestedCounts = new Map<string, number>();
+      const scheduledCounts = new Map<string, number>();
+      requestedNames.forEach((placeName) => requestedCounts.set(placeName, (requestedCounts.get(placeName) ?? 0) + 1));
+      scheduledNames.forEach((placeName) => scheduledCounts.set(placeName, (scheduledCounts.get(placeName) ?? 0) + 1));
+      const allExistingPlacesIncluded = [...requestedCounts].every(([placeName, count]) => (scheduledCounts.get(placeName) ?? 0) >= count);
+      const duplicateAddedPlace = [...scheduledCounts].some(([placeName, count]) => count > Math.max(1, requestedCounts.get(placeName) ?? 0));
+      const newPlaceCount = scheduledNames.length - requestedNames.length;
+      if (!allExistingPlacesIncluded
+        || (!allowNewReconfigurePlaces && newPlaceCount !== 0)
+        || (allowNewReconfigurePlaces && (newPlaceCount < 0 || newPlaceCount > 3 || duplicateAddedPlace))) {
         throw new Error("AI 일정에 기존 방문 장소가 모두 포함되지 않아 미리보기를 만들지 못했습니다.");
       }
       const nextPlaces = itinerary.places.map((place) => ({
@@ -374,7 +384,7 @@ function App() {
         places: pendingReconfiguration.places.map(({ name: placeName, dayNumber, plannedTime, notes }) => ({ name: placeName, dayNumber, plannedTime, notes })),
       }) });
       setSelectedPlan(saved); setAiItinerarySummary(pendingReconfiguration.itinerary.summary);
-      setPendingReconfiguration(null); setReconfigureRequest(""); await loadPlans();
+      setPendingReconfiguration(null); setReconfigureRequest(""); setAllowNewReconfigurePlaces(false); await loadPlans();
     } catch (error) { setInlineError(error instanceof Error ? error.message : "재구성한 일정을 저장하지 못했습니다."); }
     finally { setBusy(false); }
   };
@@ -387,7 +397,7 @@ function App() {
   };
 
   const openPlan = async (id: number) => {
-    try { setSelectedPlan(await api<Plan>(`/api/plans/${id}`)); setActivePlanDay(1); setInsertAfterName(""); setAiItinerarySummary(""); setReconfigureRequest(""); setPendingReconfiguration(null); setInlineSuggestions([]); setInlineSummary(""); setInlineError(""); setScreen("plan"); }
+    try { setSelectedPlan(await api<Plan>(`/api/plans/${id}`)); setActivePlanDay(1); setInsertAfterName(""); setAiItinerarySummary(""); setReconfigureRequest(""); setAllowNewReconfigurePlaces(false); setPendingReconfiguration(null); setInlineSuggestions([]); setInlineSummary(""); setInlineError(""); setScreen("plan"); }
     catch (error) { setMessage(error instanceof Error ? error.message : "플랜을 불러오지 못했습니다."); }
   };
 
@@ -603,8 +613,9 @@ function App() {
         <div className="detail-timeline">{selectedPlan.places.filter((place) => place.dayNumber === activePlanDay).sort((a,b) => (a.plannedTime ?? "").localeCompare(b.plannedTime ?? "")).map((place, index) => <article className="detail-timeline-row" key={place.id ?? `${place.name}-${index}`}><time>{place.plannedTime || "시간 미정"}</time><span className="detail-timeline-marker">{index + 1}</span><div><strong>{place.name}</strong><p>{place.notes || "방문 장소"}</p></div><button type="button" aria-label={`${place.name} 삭제`} onClick={() => removePlanPlace(place.name)}>×</button></article>)}{!selectedPlan.places.some((place) => place.dayNumber === activePlanDay) && <p className="muted-copy">이 날짜에 장소가 없습니다. 아래에서 AI 추천이나 직접 추가를 이용하세요.</p>}</div>
       </section><aside className="plan-detail-aside"><section className="map-card"><div className="map-heading"><strong>오늘의 이동 경로</strong><span>{activePlanDay}일차</span></div><GoogleRouteMap destination={selectedPlan.destination} startDate={dateForDay(selectedPlan.startDate, activePlanDay)} transport={selectedPlan.transport} hotelAddress={selectedPlan.hotelAddress} places={selectedPlan.places.filter((place) => place.dayNumber === activePlanDay).sort((a, b) => (a.plannedTime ?? "").localeCompare(b.plannedTime ?? ""))} /><div className="route-map-caption">H는 숙소이며, Google Routes 경로의 실제 구간별 이동거리와 예상시간을 표시합니다.</div></section>
         <section className="modify-card"><div className="modify-heading"><div><h2>일정을 바꾸고 싶나요?</h2><p>장소를 추천받거나 직접 추가해도 기존 일정 순서는 유지합니다.</p></div></div>
-          <section className="full-reconfigure-card"><div><h3>AI로 전체 일정 재구성</h3><p>모든 방문 장소를 유지하면서 Google Routes 이동시간과 새 조건을 반영합니다.</p></div>
+          <section className="full-reconfigure-card"><div><h3>AI로 전체 일정 재구성</h3><p>기존 장소를 유지하면서 Google Routes 이동시간과 새 조건을 반영합니다.</p></div>
             <textarea value={reconfigureRequest} onChange={(event) => { setReconfigureRequest(event.target.value); setPendingReconfiguration(null); }} placeholder="예: 매일 오후 6시까지 숙소에 돌아오고, 걷는 시간을 줄여줘" maxLength={1000}/>
+            <label className="reconfigure-new-places-toggle"><input type="checkbox" checked={allowNewReconfigurePlaces} onChange={(event) => { setAllowNewReconfigurePlaces(event.target.checked); setPendingReconfiguration(null); }}/><span><strong>새로운 장소 추천 허용</strong><small>체크하면 요청과 기존 동선에 맞는 장소를 최대 3곳 추가할 수 있어요.</small></span></label>
             <button type="button" className="primary-button" disabled={busy || !selectedPlan.places.length} onClick={() => void previewFullReconfiguration()}>{busy && !pendingReconfiguration ? "AI와 Google Routes로 다시 계산 중…" : "전체 재구성 미리보기"}</button>
             {pendingReconfiguration && <div className="reconfigure-preview"><strong>{pendingReconfiguration.itinerary.routeOptimized ? "Google Routes 이동시간 반영 완료" : "경로 최적화를 확인하지 못했어요"}</strong><p>{pendingReconfiguration.itinerary.summary}</p>
               {pendingReconfiguration.itinerary.warnings?.map((warning) => <p className="route-constraint-warning" key={warning}>{warning}</p>)}
