@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import GooglePlacePicker from "./GooglePlacePicker";
 import GoogleRouteMap from "./GoogleRouteMap";
+import HotelPickerModal from "./HotelPickerModal";
 
 type User = { id: number; name: string; email: string };
 type PlanPlace = { id?: number; name: string; dayNumber: number; orderIndex?: number; plannedTime?: string; notes?: string };
@@ -116,6 +117,9 @@ function App() {
   const [aiItinerarySummary, setAiItinerarySummary] = useState("");
   const [reconfigureRequest, setReconfigureRequest] = useState("");
   const [allowNewReconfigurePlaces, setAllowNewReconfigurePlaces] = useState(false);
+  const [hotelPickerOrigin, setHotelPickerOrigin] = useState<"form" | "plan" | null>(null);
+  const [hotelSaveBusy, setHotelSaveBusy] = useState(false);
+  const [hotelNotice, setHotelNotice] = useState("");
   const [pendingReconfiguration, setPendingReconfiguration] = useState<{ itinerary: ItineraryIdea; places: PlanPlace[]; notes: string } | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [name, setName] = useState("");
@@ -358,9 +362,15 @@ function App() {
       const allExistingPlacesIncluded = [...requestedCounts].every(([placeName, count]) => (scheduledCounts.get(placeName) ?? 0) >= count);
       const duplicateAddedPlace = [...scheduledCounts].some(([placeName, count]) => count > Math.max(1, requestedCounts.get(placeName) ?? 0));
       const newPlaceCount = scheduledNames.length - requestedNames.length;
+      const existingNames = new Set(requestedNames);
+      const additionsByDay = new Map<number, number>();
+      itinerary.places.filter((place) => !existingNames.has(place.name)).forEach((place) => {
+        additionsByDay.set(place.dayNumber, (additionsByDay.get(place.dayNumber) ?? 0) + 1);
+      });
+      const tooManyNewPlacesInDay = [...additionsByDay.values()].some((count) => count > 3);
       if (!allExistingPlacesIncluded
         || (!allowNewReconfigurePlaces && newPlaceCount !== 0)
-        || (allowNewReconfigurePlaces && (newPlaceCount < 0 || newPlaceCount > 3 || duplicateAddedPlace))) {
+        || (allowNewReconfigurePlaces && (newPlaceCount < 0 || newPlaceCount > 3 * selectedPlan.days || duplicateAddedPlace || tooManyNewPlacesInDay))) {
         throw new Error("AI 일정에 기존 방문 장소가 모두 포함되지 않아 미리보기를 만들지 못했습니다.");
       }
       const nextPlaces = itinerary.places.map((place) => ({
@@ -490,6 +500,33 @@ function App() {
   };
 
   const updateForm = <K extends keyof PlanForm>(key: K, value: PlanForm[K]) => setForm((current) => ({ ...current, [key]: value }));
+  const savePlanHotel = async (address: string) => {
+    if (!selectedPlan) return;
+    setHotelSaveBusy(true);
+    setHotelNotice("");
+    try {
+      const saved = await api<Plan>(`/api/plans/${selectedPlan.id}`, { method: "PUT", body: JSON.stringify({
+        title: selectedPlan.title, destination: selectedPlan.destination, startDate: selectedPlan.startDate,
+        days: selectedPlan.days, travelers: selectedPlan.travelers, transport: selectedPlan.transport,
+        hotelAddress: address, notes: selectedPlan.notes,
+        places: selectedPlan.places.map(({ name: placeName, dayNumber, plannedTime, notes }) => ({ name: placeName, dayNumber, plannedTime, notes })),
+      }) });
+      setSelectedPlan(saved);
+      await loadPlans();
+      setHotelPickerOrigin(null);
+      setHotelNotice("숙소를 저장했어요. 지도 경로에 반영했습니다.");
+    } catch (error) {
+      setHotelNotice(error instanceof Error ? error.message : "숙소 저장에 실패했습니다.");
+    } finally { setHotelSaveBusy(false); }
+  };
+  const selectHotel = (address: string) => {
+    if (hotelPickerOrigin === "form") {
+      updateForm("hotelAddress", address);
+      setHotelPickerOrigin(null);
+      return;
+    }
+    void savePlanHotel(address);
+  };
   const toggleSuggestedPlace = (placeName: string) => {
     const exists = form.places.some((place) => place.name === placeName);
     updateForm("places", exists
@@ -555,9 +592,9 @@ function App() {
       <form className="wizard-card plan-wizard" onSubmit={(event) => { if (planStep === 0) { event.preventDefault(); void loadAiRecommendations(); } else if (planStep === 1) { event.preventDefault(); void prepareDraftItinerary(); } else { void savePlan(event); } }}>
         <div className={`wizard-track wizard-step-${planStep}`}>
           <section className="wizard-slide"><div className="section-heading compact"><span className="section-icon">01</span><div><div role="heading" aria-level={2}>기본 여행 정보</div><p>여행지, 날짜와 이동 방식을 입력해 주세요.</p></div></div>
-            <div className="form-grid wizard-form"><label className="field">플랜 이름<input className="control" value={form.title} onChange={(event) => updateForm("title", event.target.value)} placeholder="예: 도쿄 봄 여행" required maxLength={100} /></label><label className="field">여행지<input className="control" value={form.destination} onChange={(event) => updateForm("destination", event.target.value)} placeholder="예: 도쿄, 일본" required maxLength={120} /></label><label className="field">숙소 주소 (선택)<input className="control" value={form.hotelAddress ?? ""} onChange={(event) => updateForm("hotelAddress", event.target.value)} maxLength={200} placeholder="예: 신주쿠 와싱턴 호텔" /></label><label className="field">출발일<input className="control" type="date" value={form.startDate} onChange={(event) => updateForm("startDate", event.target.value)} required /></label><label className="field">여행 기간(일)<input className="control" type="number" min={1} max={30} value={form.days} onChange={(event) => { const days = Math.max(1, Math.min(30, Number(event.target.value) || 1)); setForm((current) => ({ ...current, days,places: current.places.map((place) => ({ ...place, dayNumber: Math.min(place.dayNumber, days) })) })); setNewPlaceDay((current) => Math.min(current, days)); }} required /></label><label className="field">여행 인원<input className="control" type="number" min={1} max={100} value={form.travelers} onChange={(event) => updateForm("travelers", Number(event.target.value))} required /></label><label className="field">이동 수단<select className="control" value={form.transport} onChange={(event) => updateForm("transport", event.target.value)}><option>대중교통</option><option>도보</option><option>자가용</option><option>택시</option></select></label></div>
+            <div className="form-grid wizard-form"><label className="field">플랜 이름<input className="control" value={form.title} onChange={(event) => updateForm("title", event.target.value)} placeholder="예: 도쿄 봄 여행" required maxLength={100} /></label><label className="field">여행지<input className="control" value={form.destination} onChange={(event) => updateForm("destination", event.target.value)} placeholder="예: 도쿄, 일본" required maxLength={120} /></label><label className="field">출발일<input className="control" type="date" value={form.startDate} onChange={(event) => updateForm("startDate", event.target.value)} required /></label><label className="field">여행 기간(일)<input className="control" type="number" min={1} max={30} value={form.days} onChange={(event) => { const days = Math.max(1, Math.min(30, Number(event.target.value) || 1)); setForm((current) => ({ ...current, days,places: current.places.map((place) => ({ ...place, dayNumber: Math.min(place.dayNumber, days) })) })); setNewPlaceDay((current) => Math.min(current, days)); }} required /></label><label className="field">여행 인원<input className="control" type="number" min={1} max={100} value={form.travelers} onChange={(event) => updateForm("travelers", Number(event.target.value))} required /></label><label className="field">이동 수단<select className="control" value={form.transport} onChange={(event) => updateForm("transport", event.target.value)}><option>대중교통</option><option>도보</option><option>자가용</option><option>택시</option></select></label></div>
           </section>
-          <section className="wizard-slide"><div className="section-heading compact"><span className="section-icon">02</span><div><div role="heading" aria-level={2}>가고 싶은 곳</div><p>지역을 고르면 해당 지역의 장소를 추가할 수 있어요.</p></div></div>
+          <section className="wizard-slide"><div className="section-heading compact"><span className="section-icon">02</span><div><div role="heading" aria-level={2}>가고 싶은 곳</div><p>지역을 고르면 장소를 추가할 수 있어요. 추천이 부족하면 저장 후 일정 화면의 ‘전체 재구성’에서 새 장소를 더 요청할 수 있습니다.</p></div></div>
             {aiRecommendationsLoading && <div className="ai-recommendation-state" role="status"><span className="ai-loading-spinner"/><strong>AI가 여행지의 최신 정보를 확인하고 있어요</strong><p>지역별 인기 장소를 찾아 이 화면에 표시합니다.</p></div>}
             {!aiRecommendationsLoading && aiRecommendationError && <div className="ai-recommendation-state error"><strong>추천 장소를 불러오지 못했어요</strong><p>{aiRecommendationError}</p><button type="button" className="secondary-button" onClick={() => void loadAiRecommendations()}>다시 검색</button></div>}
             {!aiRecommendationsLoading && !aiRecommendationError && selectedRegion && <div className="region-picker"><GooglePlacePicker destination={form.destination} regions={regionChoices} selectedRegion={selectedRegion} selectedPlaces={form.places.map((place) => place.name)} onRegionChange={setActiveRegion} onAddPlace={(placeName) => { if (!form.places.some((place) => place.name === placeName)) updateForm("places", [...form.places, { name: placeName, dayNumber: newPlaceDay, plannedTime: "12:00" }]); }} />
@@ -569,6 +606,7 @@ function App() {
                 </article>;
               })}</div><label className="field region-day-select">방문 날짜<select className="control" value={newPlaceDay} onChange={(event) => setNewPlaceDay(Number(event.target.value))}>{Array.from({ length: form.days }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}일차</option>)}</select></label></aside></div>}
             {!aiRecommendationsLoading && !aiRecommendationError && !selectedRegion && <div className="ai-recommendation-state"><strong>추천 장소가 아직 없어요</strong><p>기본 정보로 돌아가 AI 추천 장소를 불러오거나 여행지를 확인해 주세요.</p><button type="button" className="secondary-button" onClick={() => void loadAiRecommendations()}>AI 추천 장소 불러오기</button></div>}
+            <section className="hotel-step-card"><div><strong>숙소를 정해 두셨나요?</strong><p>숙소를 선택하면 일정과 숙소 사이의 이동을 고려할 수 있어요. 지금 건너뛰어도 최종 일정에서 추가할 수 있습니다.</p>{form.hotelAddress && <small>선택한 숙소: {form.hotelAddress}</small>}</div><button type="button" className="secondary-button" onClick={() => setHotelPickerOrigin("form")}>{form.hotelAddress ? "숙소 변경" : "숙소 선택하기"}</button></section>
             <div className="place-editor-heading selected-place-heading"><div><h2>내가 고른 장소</h2><p>장소를 누르면 목록에서 빼거나 다시 추가할 수 있어요.</p></div><span>{form.places.length}곳</span></div><div className="chosen-places">{form.places.length ? form.places.map((place, index) => <button type="button" key={`${place.name}-${index}`} onClick={() => updateForm("places", form.places.filter((_, i) => i !== index))}><span>{place.dayNumber}일차</span>{place.name}<b>×</b></button>) : <p className="muted-copy">지도에서 지역을 고르고 방문 장소를 추가해 주세요.</p>}</div>
           </section>
             <section className="wizard-slide wizard-request-slide">
@@ -580,6 +618,7 @@ function App() {
               </section>
               <section className="wizard-final-conditions">
                 <div className="wizard-box-heading"><div><h2>AI 일정 생성 시 반영할 조건</h2><p>아래 조건은 맨 아래 일정 생성 시 함께 반영됩니다.</p></div></div>
+                {!form.hotelAddress?.trim() && <p className="hotel-condition-note">숙소를 선택하지 않아 숙소 복귀 조건은 아직 적용되지 않습니다. 최종 일정에서 숙소를 추가한 뒤 복귀 조건을 설정할 수 있어요.</p>}
                 <div className="request-examples"><span>빠른 요청</span><div><button type="button" onClick={() => updateForm("notes", "매일 오후 6시까지 숙소로 돌아오기")}>오후 6시 숙소 복귀</button><button type="button" onClick={() => updateForm("notes", "걷는 시간을 줄이고 대중교통을 이용하기")}>걷기 시간 줄이기</button><button type="button" onClick={() => updateForm("notes", "여유로운 일정으로 구성하기")}>여유로운 일정</button></div></div>
                 <label className="field request-field">추가 요청사항<textarea className="control" rows={3} value={form.notes ?? ""} onChange={(event) => updateForm("notes", event.target.value)} maxLength={500} placeholder="예: 매일 오후 6시 전에 숙소로 돌아오고, 걷는 시간을 줄여 줘"/></label>
               </section>
@@ -604,20 +643,21 @@ function App() {
         </div>
       </section>
     </div>}
-    {screen === "plan" && selectedPlan && <main className="itinerary-main"><div className="itinerary-header"><div><button className="back-link" onClick={() => setScreen("home")}>← 내 여행으로</button><h1 className="page-title">{selectedPlan.title}</h1><p>{selectedPlan.destination} · {selectedPlan.days}일 · {selectedPlan.travelers}명 · {selectedPlan.transport}</p></div><div className="plan-actions"><button className="secondary-button" onClick={() => editPlan(selectedPlan)}>수정</button><button className="delete-button" onClick={() => void deletePlan(selectedPlan)}>삭제</button></div></div>
+    {screen === "plan" && selectedPlan && <main className="itinerary-main"><div className="itinerary-header"><div><button className="back-link" onClick={() => setScreen("home")}>← 내 여행으로</button><h1 className="page-title">{selectedPlan.title}</h1><p>{selectedPlan.destination} · {selectedPlan.days}일 · {selectedPlan.travelers}명 · {selectedPlan.transport}</p>{selectedPlan.hotelAddress && <p className="plan-hotel-address">숙소 · {selectedPlan.hotelAddress}</p>}</div><div className="plan-actions"><button className="secondary-button" onClick={() => setHotelPickerOrigin("plan")}>{selectedPlan.hotelAddress ? "숙소 변경" : "숙소 추가"}</button><button className="secondary-button" onClick={() => editPlan(selectedPlan)}>수정</button><button className="delete-button" onClick={() => void deletePlan(selectedPlan)}>삭제</button></div></div>
+      {hotelNotice && <p className="hotel-update-notice" role="status">{hotelNotice}</p>}
       <div className="plan-date-line">▢ {selectedPlan.startDate} 출발 <span>· {selectedPlan.days}박 {selectedPlan.days + 1}일 · {selectedPlan.travelers}명</span></div>
       <div className="plan-day-place-groups">{Array.from({ length: selectedPlan.days }, (_, i) => i + 1).map((day) => <div className="plan-day-place-row" key={day}><strong>{day}일차</strong><div className="plan-place-chips">{selectedPlan.places.filter((place) => place.dayNumber === day).sort((a,b) => (a.plannedTime ?? "").localeCompare(b.plannedTime ?? "")).map((place) => <button type="button" className="plan-place-chip" key={place.id ?? place.name} onClick={() => { setActivePlanDay(day); setInsertAfterName(place.name); }}>{place.name}</button>)}</div><button type="button" className="day-food-recommend-button" disabled={inlineBusy} onClick={() => void requestPlanPlaceSuggestions(`${day}일차 동선 근처 맛집 추천해줘`, day)}>＋ 이 날의 맛집 AI 추천</button></div>)}</div>
       <nav className="plan-day-tabs">{Array.from({ length: selectedPlan.days }, (_, i) => i + 1).map((day) => <button type="button" key={day} className={day === activePlanDay ? "active" : ""} onClick={() => { if (day !== activePlanDay) setInsertAfterName(""); setActivePlanDay(day); }}><strong>{day}일차</strong><small>{new Date(new Date(`${selectedPlan.startDate}T00:00:00`).getTime() + (day - 1) * 86400000).toLocaleDateString("ko-KR", { month: "long", day: "numeric" })}</small></button>)}</nav>
       <div className="plan-detail-grid"><section className="schedule-panel plan-detail"><div className="panel-heading"><div><h2>{activePlanDay}일차 일정</h2><p>{selectedPlan.destination}의 동선을 고려한 하루</p></div><span>{selectedPlan.places.filter((place) => place.dayNumber === activePlanDay).length}곳</span></div>
         {selectedPlan.notes && <p className="plan-notes">{selectedPlan.notes}</p>}{aiItinerarySummary && <p className="ai-itinerary-summary"><strong>AI 일정 안내</strong>{renderAiText(aiItinerarySummary)}<small>AI가 제안한 방문 시각은 일정 초안입니다. 지도 아래 구간별 이동 거리와 시간은 Google Routes 기준입니다.</small></p>}
         <div className="detail-timeline">{selectedPlan.places.filter((place) => place.dayNumber === activePlanDay).sort((a,b) => (a.plannedTime ?? "").localeCompare(b.plannedTime ?? "")).map((place, index) => <article className="detail-timeline-row" key={place.id ?? `${place.name}-${index}`}><time>{place.plannedTime || "시간 미정"}</time><span className="detail-timeline-marker">{index + 1}</span><div><strong>{place.name}</strong><p>{place.notes || "방문 장소"}</p></div><button type="button" aria-label={`${place.name} 삭제`} onClick={() => removePlanPlace(place.name)}>×</button></article>)}{!selectedPlan.places.some((place) => place.dayNumber === activePlanDay) && <p className="muted-copy">이 날짜에 장소가 없습니다. 아래에서 AI 추천이나 직접 추가를 이용하세요.</p>}</div>
-      </section><aside className="plan-detail-aside"><section className="map-card"><div className="map-heading"><strong>오늘의 이동 경로</strong><span>{activePlanDay}일차</span></div><GoogleRouteMap destination={selectedPlan.destination} startDate={dateForDay(selectedPlan.startDate, activePlanDay)} transport={selectedPlan.transport} hotelAddress={selectedPlan.hotelAddress} places={selectedPlan.places.filter((place) => place.dayNumber === activePlanDay).sort((a, b) => (a.plannedTime ?? "").localeCompare(b.plannedTime ?? ""))} /><div className="route-map-caption">H는 숙소이며, Google Routes 경로의 실제 구간별 이동거리와 예상시간을 표시합니다.</div></section>
+      </section><aside className="plan-detail-aside"><section className="map-card"><div className="map-heading"><strong>오늘의 이동 경로</strong><span>{activePlanDay}일차</span></div><GoogleRouteMap destination={selectedPlan.destination} startDate={dateForDay(selectedPlan.startDate, activePlanDay)} transport={selectedPlan.transport} hotelAddress={selectedPlan.hotelAddress} places={selectedPlan.places.filter((place) => place.dayNumber === activePlanDay).sort((a, b) => (a.plannedTime ?? "").localeCompare(b.plannedTime ?? ""))} /><div className="route-map-caption">H는 숙소입니다. { /japan|\uC77C\uBCF8|\u65E5\u672C|tokyo|\uB3C4\uCFE0|osaka|\uC624\uC0AC\uCE74|kyoto|\uAD50\uD1A0|fukuoka|sapporo/i.test(selectedPlan.destination) ? "일본 대중교통의 상세 경로와 환승은 구간별 Google Maps 링크에서 확인할 수 있어요." : "구간별 이동 거리와 예상시간은 Google Routes 기준입니다."}</div></section>
         <section className="modify-card"><div className="modify-heading"><div><h2>일정을 바꾸고 싶나요?</h2><p>장소를 추천받거나 직접 추가해도 기존 일정 순서는 유지합니다.</p></div></div>
           <section className="full-reconfigure-card"><div><h3>AI로 전체 일정 재구성</h3><p>기존 장소를 유지하면서 Google Routes 이동시간과 새 조건을 반영합니다.</p></div>
             <textarea value={reconfigureRequest} onChange={(event) => { setReconfigureRequest(event.target.value); setPendingReconfiguration(null); }} placeholder="예: 매일 오후 6시까지 숙소에 돌아오고, 걷는 시간을 줄여줘" maxLength={1000}/>
-            <label className="reconfigure-new-places-toggle"><input type="checkbox" checked={allowNewReconfigurePlaces} onChange={(event) => { setAllowNewReconfigurePlaces(event.target.checked); setPendingReconfiguration(null); }}/><span><strong>새로운 장소 추천 허용</strong><small>체크하면 요청과 기존 동선에 맞는 장소를 전체 여행 일정에 최대 3곳 추가할 수 있어요.</small></span></label>
+            <label className="reconfigure-new-places-toggle"><input type="checkbox" checked={allowNewReconfigurePlaces} onChange={(event) => { setAllowNewReconfigurePlaces(event.target.checked); setPendingReconfiguration(null); }}/><span><strong>새로운 장소 추천 허용</strong><small>체크하면 요청에 맞는 장소를 하루 최대 3곳까지 일정에 추가할 수 있어요.</small></span></label>
             <button type="button" className="primary-button" disabled={busy || !selectedPlan.places.length} onClick={() => void previewFullReconfiguration()}>{busy && !pendingReconfiguration ? "AI와 Google Routes로 다시 계산 중…" : "전체 재구성 미리보기"}</button>
-            {pendingReconfiguration && <div className="reconfigure-preview"><strong>{pendingReconfiguration.itinerary.routeOptimized ? "Google Routes 이동시간 반영 완료" : "경로 최적화를 확인하지 못했어요"}</strong><p>{pendingReconfiguration.itinerary.summary}</p>
+            {pendingReconfiguration && <div className="reconfigure-preview"><strong>{/japan|\uC77C\uBCF8|\u65E5\u672C|tokyo|\uB3C4\uCFE0|osaka|\uC624\uC0AC\uCE74|kyoto|\uAD50\uD1A0|fukuoka|sapporo/i.test(selectedPlan.destination) ? "일본 일정은 Google Maps 상세 경로 링크를 제공합니다" : pendingReconfiguration.itinerary.routeOptimized ? "Google Routes 이동시간 반영 완료" : "경로 최적화를 확인하지 못했어요"}</strong><p>{pendingReconfiguration.itinerary.summary}</p>
               {pendingReconfiguration.itinerary.warnings?.map((warning) => <p className="route-constraint-warning" key={warning}>{warning}</p>)}
               <div className="reconfigure-preview-days">{Array.from({ length: selectedPlan.days }, (_, dayIndex) => dayIndex + 1).map((day) => <div key={day}><b>{day}일차</b><span>{pendingReconfiguration.places.filter((place) => place.dayNumber === day).sort((a, b) => (a.plannedTime ?? "").localeCompare(b.plannedTime ?? "")).map((place) => `${place.plannedTime} ${place.name}`).join(" → ") || "장소 없음"}</span></div>)}</div>
               <div className="reconfigure-preview-actions"><button type="button" className="secondary-button" onClick={() => setPendingReconfiguration(null)}>취소</button><button type="button" className="primary-button" disabled={busy || pendingReconfiguration.itinerary.constraintsMet === false} onClick={() => void applyFullReconfiguration()}>이 일정으로 저장</button></div>
@@ -629,6 +669,7 @@ function App() {
           {inlineError && <p className="form-message">{inlineError}</p>}{inlineSummary && <p className="inline-ai-summary">{inlineSummary}</p>}{inlineSuggestions.map((place) => <article className="inline-suggestion-card" key={place.name}><div><strong>{place.name}</strong><p>{place.reason}</p><small>{insertAfterName === "__START__" ? `${activePlanDay}일차 시작` : insertAfterName ? `${insertAfterName} 다음` : `${activePlanDay}일차 마지막`}에 추가</small></div><button type="button" className="secondary-button" disabled={busy} onClick={() => void addPlanPlace(place.name, place.reason, insertAfterName)}>＋ 일정에 추가</button></article>)}
         </section></aside></div>
     </main>}
+    {hotelPickerOrigin && <HotelPickerModal destination={hotelPickerOrigin === "plan" ? selectedPlan?.destination ?? form.destination : form.destination} isSaving={hotelSaveBusy} onClose={() => setHotelPickerOrigin(null)} onSelect={selectHotel} />}
   </div>;
 }
 

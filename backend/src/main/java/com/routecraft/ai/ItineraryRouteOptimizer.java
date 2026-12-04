@@ -47,6 +47,13 @@ public class ItineraryRouteOptimizer {
                     .sorted(Comparator.comparing(ScheduledPlace::plannedTime)).toList();
             if (dayPlaces.isEmpty()) continue;
 
+            if (isJapanDestination(request.destination())) {
+                allRouteCostsAvailable = false;
+                warnings.add("\uC77C\uBCF8\uC740 Google Routes \uB300\uC911\uAD50\uD1B5 \uACBD\uB85C \uC870\uD68C\uB97C \uC9C0\uC6D0\uD558\uC9C0 \uC54A\uC544 AI \uCD08\uC548 \uC21C\uC11C\uB97C \uC720\uC9C0\uD588\uC2B5\uB2C8\uB2E4. \uC18C\uC694 \uC2DC\uAC04\uACFC \uC219\uC18C \uBCF5\uADC0 \uC2DC\uAC04\uC740 Google Maps \uC678\uBD80 \uACBD\uB85C \uBCF4\uAE30\uC5D0\uC11C \uD655\uC778\uD558\uC138\uC694.");
+                optimized.addAll(dayPlaces);
+                continue;
+            }
+
             List<String> nodes = new ArrayList<>(dayPlaces.stream().map(ScheduledPlace::name).toList());
             int hotelIndex = -1;
             if (!hotel.isBlank()) { hotelIndex = nodes.size(); nodes.add(hotel); }
@@ -184,6 +191,15 @@ public class ItineraryRouteOptimizer {
             deadline = hour * 60 + minute;
         }
         return deadline;
+    }
+
+    private boolean isJapanDestination(String destination) {
+        if (destination == null) return false;
+        String value = destination.toLowerCase(java.util.Locale.ROOT);
+        return value.contains("japan") || value.contains("\u65e5\u672c") || value.contains("\u6771\u4eac")
+                || value.contains("\u5927\u962a") || value.contains("\u4eac\u90fd") || value.contains("\u798f\u5ca1")
+                || value.contains("\u672d\u5e4c") || value.contains("tokyo") || value.contains("osaka")
+                || value.contains("kyoto") || value.contains("fukuoka") || value.contains("sapporo");
     }
 
     private String formatTime(int totalMinutes) {

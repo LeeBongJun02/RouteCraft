@@ -9,7 +9,17 @@ type Props = {
   hotelAddress?: string;
   places: RoutePlace[];
 };
-type RouteLegSummary = { from: string; to: string; durationMillis?: number; distanceMeters?: number };
+type RouteLegSummary = { from: string; to: string; durationMillis?: number; distanceMeters?: number; googleMapsUrl?: string };
+
+function isJapanDestination(destination: string): boolean {
+  return /japan|\u65e5\u672c|\u6771\u4eac|\u5927\u962a|\u4eac\u90fd|\u798f\u5ca1|\u672d\u5e4c|tokyo|osaka|kyoto|fukuoka|sapporo/i.test(destination);
+}
+
+function coordinateOf(location: any): string {
+  const lat = typeof location?.lat === "function" ? location.lat() : location?.lat;
+  const lng = typeof location?.lng === "function" ? location.lng() : location?.lng;
+  return `${lat},${lng}`;
+}
 
 function formatDuration(durationMillis?: number): string {
   if (durationMillis == null || !Number.isFinite(durationMillis)) return "시간 정보 없음";
@@ -45,6 +55,7 @@ export default function GoogleRouteMap({ destination, startDate, transport, hote
   const placesKey = JSON.stringify(places.map(({ name, plannedTime, notes }) => ({ name, plannedTime, notes })));
   const mode = transport === "대중교통" ? "TRANSIT" : transport === "도보" ? "WALKING" : "DRIVING";
   const modeLabel = mode === "TRANSIT" ? "대중교통" : mode === "WALKING" ? "도보" : "자동차";
+  const japanDestination = isJapanDestination(destination);
 
   useEffect(() => {
     if (!apiKey || !element.current) return;
@@ -70,9 +81,7 @@ export default function GoogleRouteMap({ destination, startDate, transport, hote
 
     void (async () => {
       const google = await loadGoogleMaps(apiKey);
-      const [placesLibrary, routesLibrary] = await Promise.all([
-        google.maps.importLibrary("places"), google.maps.importLibrary("routes"),
-      ]);
+      const placesLibrary = await google.maps.importLibrary("places");
       const requestedPlaces = JSON.parse(placesKey) as RoutePlace[];
       const searchPlaces: Array<{ place: RoutePlace; isHotel: boolean }> = [
         ...(hotelAddress?.trim() ? [{ place: { name: hotelAddress.trim(), plannedTime: "09:00" }, isHotel: true }] : []),
@@ -113,7 +122,19 @@ export default function GoogleRouteMap({ destination, startDate, transport, hote
         ? [...routeLocations, routeLocations[0]]
         : routeLocations;
       const summaries: RouteLegSummary[] = [];
-      if (locations.length > 1 && mode === "TRANSIT") {
+      if (japanDestination) {
+        const travelMode = mode === "TRANSIT" ? "transit" : mode === "WALKING" ? "walking" : "driving";
+        for (let index = 0; index < routePoints.length - 1; index += 1) {
+          const origin = coordinateOf(routePoints[index].location);
+          const destinationCoordinate = coordinateOf(routePoints[index + 1].location);
+          summaries.push({
+            from: routePoints[index].name,
+            to: routePoints[index + 1].name,
+            googleMapsUrl: `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destinationCoordinate)}&travelmode=${travelMode}`,
+          });
+        }
+      } else if (locations.length > 1 && mode === "TRANSIT") {
+        const routesLibrary = await google.maps.importLibrary("routes");
         // Transit routes do not support intermediate waypoints; request each consecutive leg.
         for (let index = 0; index < routePoints.length - 1; index += 1) {
           const departureTime = departureTimeFor(routePoints[index].place, startDate);
@@ -136,6 +157,7 @@ export default function GoogleRouteMap({ destination, startDate, transport, hote
           route.path?.forEach((point: any) => bounds.extend(point));
         }
       } else if (routePoints.length > 1) {
+        const routesLibrary = await google.maps.importLibrary("routes");
         const response = await routesLibrary.Route.computeRoutes({
           origin: routePointRefs[0], destination: routePointRefs[routePointRefs.length - 1],
           intermediates: routePointRefs.slice(1, -1).map((location: any) => ({ location })),
@@ -161,7 +183,7 @@ export default function GoogleRouteMap({ destination, startDate, transport, hote
     }).finally(() => { if (!cancelled) setLoading(false); });
 
     return () => { cancelled = true; overlays.current.forEach((overlay) => overlay.setMap(null)); };
-  }, [apiKey, destination, places.length, placesKey, mode, startDate, hotelAddress, mapReady]);
+  }, [apiKey, destination, places.length, placesKey, mode, startDate, hotelAddress, mapReady, japanDestination]);
 
   const totalDuration = legs.reduce((total, leg) => total + (leg.durationMillis ?? 0), 0);
   const totalDistance = legs.reduce((total, leg) => total + (leg.distanceMeters ?? 0), 0);
@@ -170,12 +192,13 @@ export default function GoogleRouteMap({ destination, startDate, transport, hote
     <div className="route-map-canvas" ref={element} aria-label="선택 날짜의 Google 지도 실제 이동 경로">
       {(!apiKey || error) && <div className="route-map-fallback">{error || "지도 API 키를 설정하면 방문 장소 경로를 표시합니다."}</div>}
     </div>
-    {loading && <p className="route-map-status" role="status"><span className="ai-loading-spinner"/> Google Maps에서 실제 {modeLabel} 경로와 이동시간을 확인하고 있어요.</p>}
-    {error && apiKey && <p className="route-map-status route-map-error">경로를 표시하지 못했습니다. {error} Google Cloud에서 Routes API 사용 설정과 할당량도 확인해 주세요.</p>}
+    {loading && <p className="route-map-status" role="status"><span className="ai-loading-spinner"/> {japanDestination ? "Google Maps에서 장소 위치를 확인하고 있어요." : `Google Maps에서 실제 ${modeLabel} 경로와 이동시간을 확인하고 있어요.`}</p>}
+    {error && apiKey && <p className="route-map-status route-map-error">경로를 표시하지 못했습니다. {error} {!japanDestination && "Google Cloud에서 Routes API 사용 설정과 할당량도 확인해 주세요."}</p>}
     {!loading && legs.length > 0 && <div className="route-leg-list">
-      <div className="route-total"><span>{modeLabel} 총 이동시간</span><strong>{formatDuration(totalDuration)}</strong><span>총 거리 {formatDistance(totalDistance)}</span></div>
-      {legs.map((leg, index) => <div className="route-leg-row" key={`${leg.from}-${leg.to}-${index}`}><span>{leg.from} → {leg.to}</span><strong>{formatDuration(leg.durationMillis)}</strong><small>{formatDistance(leg.distanceMeters)}</small></div>)}
-      {mode === "TRANSIT" && <small className="route-time-note">대중교통은 각 장소의 방문 예정 시간과 체류 시간을 기준으로 조회했습니다.</small>}
+      {!japanDestination && <div className="route-total"><span>{modeLabel} 총 이동시간</span><strong>{formatDuration(totalDuration)}</strong><span>총 거리 {formatDistance(totalDistance)}</span></div>}
+      {legs.map((leg, index) => <div className={`route-leg-row${leg.googleMapsUrl ? " japan-route-leg" : ""}`} key={`${leg.from}-${leg.to}-${index}`}><span>{leg.from} → {leg.to}</span>{leg.googleMapsUrl ? <a href={leg.googleMapsUrl} target="_blank" rel="noopener noreferrer">구글 맵으로 상세 경로 보기</a> : <><strong>{formatDuration(leg.durationMillis)}</strong><small>{formatDistance(leg.distanceMeters)}</small></>}</div>)}
+      {japanDestination && <small className="route-time-note">일본의 대중교통 환승 정보는 Google Maps에서 확인해 주세요.</small>}
+      {!japanDestination && mode === "TRANSIT" && <small className="route-time-note">대중교통은 각 장소의 방문 예정 시간과 체류 시간을 기준으로 조회했습니다.</small>}
     </div>}
   </div>;
 }

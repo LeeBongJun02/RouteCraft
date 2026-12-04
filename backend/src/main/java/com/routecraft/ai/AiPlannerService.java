@@ -69,7 +69,7 @@ public class AiPlannerService {
         ItineraryRequest effectiveRequest = request;
         List<PlaceIdea> addedPlaces = List.of();
         if (request.allowNewPlaces()) {
-            int allowedNewPlaces = Math.min(3, Math.max(0, 30 - request.places().size()));
+            int allowedNewPlaces = Math.min(3 * request.days(), Math.max(0, 30 - request.places().size()));
             if (allowedNewPlaces == 0) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "일정에 추가할 수 있는 장소 수가 최대치에 도달했습니다.");
             }
@@ -80,9 +80,9 @@ public class AiPlannerService {
                     .collect(java.util.stream.Collectors.joining("\n"));
             String discoveryRequest = "여행 요청: " + (request.notes() == null || request.notes().isBlank() ? "기존 일정 동선에 맞는 새 장소 추천" : request.notes())
                     + "\n현재 날짜별 일정:\n" + dayContext
-                    + "\n이 일정에 실제로 추가할 새 장소를 찾아줘. 요청에 맛집이 있으면 방문지 근처의 식당을 우선 추천해줘.";
+                    + "\n날짜별로 새 장소를 하루 최대 3곳까지 추가할 수 있어. 전체 추가 상한은 " + allowedNewPlaces + "곳이야. 사용자가 하루마다 추가할 수를 요청했다면 그 수와 날짜를 따르고, 맛집 요청은 해당 날짜 일정의 저녁 방문지와 가까운 곳을 우선해줘. 실제 존재하는 장소만 찾아줘.";
             PlaceSuggestions suggestions = suggestPlaces(request.destination(), discoveryRequest,
-                    request.places().stream().map(RequestedPlace::name).toList(), request.transport());
+                    request.places().stream().map(RequestedPlace::name).toList(), request.transport(), allowedNewPlaces);
             java.util.Set<String> existingNames = request.places().stream().map(place -> place.name().trim().toLowerCase(java.util.Locale.ROOT))
                     .collect(java.util.stream.Collectors.toSet());
             addedPlaces = suggestions.places().stream()
@@ -100,6 +100,9 @@ public class AiPlannerService {
                     request.transport(), request.hotelAddress(), false, expandedPlaces,
                     (request.notes() == null ? "" : request.notes()) + addedContext);
         }
+        java.util.Set<String> addedPlaceNames = addedPlaces.stream()
+                .map(place -> place.name().trim().toLowerCase(java.util.Locale.ROOT))
+                .collect(java.util.stream.Collectors.toSet());
         String instructions = "당신은 여행 일정 편성 도우미다. 한국어로 답한다. "
                 + "사용자가 고른 장소를 모두 정확히 한 번씩 일정에 포함하고, 장소 이름을 임의로 바꾸지 않는다. "
                 + "여행 일수, 이동수단, 출발일, 각 장소의 희망 날짜, 자연어 요청을 반영해 날짜별 방문 순서와 현실적인 방문 시작 시간을 구성한다. "
@@ -120,8 +123,13 @@ public class AiPlannerService {
                     .anyMatch(entry -> entry.getValue() > Math.max(1L, requestedCounts.getOrDefault(entry.getKey(), 0L)));
             boolean invalidAddedPlaceCount = scheduledNames.size() < requestedNames.size()
                     || scheduledNames.size() > requestedNames.size() || scheduledNames.size() > 30 || duplicateAddedPlaces;
+            boolean tooManyAddedPlacesInDay = itinerary.places().stream()
+                    .filter(place -> addedPlaceNames.contains(place.name().trim().toLowerCase(java.util.Locale.ROOT)))
+                    .collect(java.util.stream.Collectors.groupingBy(ScheduledPlace::dayNumber, java.util.stream.Collectors.counting()))
+                    .values().stream().anyMatch(count -> count > 3);
             if (!allRequestedPlacesIncluded || invalidAddedPlaceCount
                     || !requestedNames.equals(scheduledNames)
+                    || tooManyAddedPlacesInDay
                     || itinerary.places().stream().anyMatch(place -> place.dayNumber() < 1 || place.dayNumber() > request.days())) {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "AI가 기존 장소를 유지하거나 새 장소 추가 조건을 지키지 못했습니다.");
             }
@@ -138,15 +146,20 @@ public class AiPlannerService {
     }
 
     public PlaceSuggestions suggestPlaces(String destination, String request, List<String> selectedPlaces, String transport) {
+        return suggestPlaces(destination, request, selectedPlaces, transport, 5);
+    }
+
+    private PlaceSuggestions suggestPlaces(String destination, String request, List<String> selectedPlaces, String transport, int maxPlaces) {
+        String recommendationCount = maxPlaces <= 5 ? "Recommend 1 to " + maxPlaces + " places" : "Recommend up to " + maxPlaces + " places";
         String instructions = "Use web_search to find real, currently existing venues in the destination. "
-                + "Recommend 3 to 5 places matching the user's request, suitable for the current route and transport. "
+                + recommendationCount + " matching the user's request, suitable for the current route and transport. "
                 + "The selectedPlaces array provides existing route context; the request states whether it covers a single day or multiple days. Respect any day grouping and geographic anchors in the request. "
                 + "If the request refers to a numbered stop such as '2번 근처', treat that stop as the geographic anchor and search its immediate neighborhood; do not place or recommend a venue elsewhere in the destination. "
                 + "If the request names a specific venue as an anchor (for example, 'restaurants near Senso-ji'), recommend restaurants within a short walk of that exact venue and prioritize geographic proximity over popularity. The destination may include the anchor region as additional context. "
                 + "Never invent a venue or claim an unverified opening time. Exclude places already in selectedPlaces. "
                 + "If a nearby match cannot be verified, say so in the summary instead of silently suggesting a distant alternative. "
                 + "Return concise Korean reasons and the exact venue name for Google Maps search.";
-        JsonNode result = request("routecraft_place_suggestions", placeSuggestionsSchema(), instructions,
+        JsonNode result = request("routecraft_place_suggestions", placeSuggestionsSchema(maxPlaces), instructions,
                 Map.of("destination", destination, "request", request,
                         "selectedPlaces", selectedPlaces == null ? List.of() : selectedPlaces,
                         "transport", transport), true);
@@ -235,8 +248,12 @@ public class AiPlannerService {
     }
 
     private Map<String, Object> placeSuggestionsSchema() {
+        return placeSuggestionsSchema(5);
+    }
+
+    private Map<String, Object> placeSuggestionsSchema(int maxPlaces) {
         return object(Map.of("summary", string(),
-                "places", Map.of("type", "array", "minItems", 1, "maxItems", 5, "items", object(Map.of(
+                "places", Map.of("type", "array", "minItems", 1, "maxItems", maxPlaces, "items", object(Map.of(
                         "name", string(), "reason", string()), List.of("name", "reason")))), List.of("summary", "places"));
     }
 

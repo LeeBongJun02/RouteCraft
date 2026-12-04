@@ -651,7 +651,34 @@ button { cursor: pointer; }
 .route-leg-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .route-leg-row strong { color: var(--navy); font-size: 11px; }
 .route-leg-row small { color: var(--muted); font-size: 10px; }
+.route-leg-row.japan-route-leg { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+.japan-route-leg a { justify-self: start; color: var(--blue); font-size: 10px; font-weight: 700; text-decoration: none; }
+.japan-route-leg a:hover { text-decoration: underline; }
 .route-time-note { padding-top: 9px; color: var(--muted); font-size: 10px; line-height: 1.5; }
+.hotel-step-card { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 18px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: #f8faff; }
+.hotel-step-card > div { display: grid; gap: 5px; min-width: 0; }
+.hotel-step-card strong { color: var(--navy); font-size: 13px; }
+.hotel-step-card p, .hotel-step-card small { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.hotel-step-card small { color: var(--blue); }
+.hotel-condition-note, .hotel-update-notice { margin: 0; padding: 10px 12px; border-radius: 8px; color: #755919; background: #fff8e8; font-size: 11px; line-height: 1.55; }
+.plan-hotel-address { color: var(--muted) !important; font-size: 12px !important; }
+.hotel-update-notice { margin: -10px 0 18px; color: #24633f; background: #eef9f1; }
+.hotel-modal-backdrop { position: fixed; z-index: 1000; inset: 0; display: grid; place-items: center; padding: 20px; background: rgb(14 29 56 / 55%); }
+.hotel-modal { display: grid; grid-template-rows: auto auto minmax(220px, 34vh) minmax(100px, 24vh); gap: 12px; width: min(760px, 100%); max-height: min(850px, calc(100vh - 40px)); padding: 20px; overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: white; box-shadow: 0 24px 80px rgb(15 35 70 / 24%); }
+.hotel-modal-header { display: flex; align-items: start; justify-content: space-between; gap: 16px; }
+.hotel-modal-header h2 { margin: 4px 0; color: var(--navy); font-size: 20px; }
+.hotel-modal-header p { margin: 0; color: var(--muted); font-size: 12px; }
+.hotel-modal-close { width: 36px; height: 36px; border: 1px solid var(--line); border-radius: 9px; color: var(--subtext); background: white; font-size: 20px; cursor: pointer; }
+.hotel-search-form { display: flex; gap: 8px; }
+.hotel-search-form input { flex: 1; min-width: 0; padding: 0 12px; border: 1px solid var(--line); border-radius: 9px; font: inherit; font-size: 13px; }
+.hotel-picker-map { min-height: 220px; border-radius: 10px; background: #f1f4f8; }
+.hotel-picker-error { margin: 0; color: #a33d3d; font-size: 12px; }
+.hotel-results { display: grid; gap: 7px; align-content: start; overflow: auto; }
+.hotel-result { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; }
+.hotel-result > div { min-width: 0; }
+.hotel-result strong { color: var(--navy); font-size: 12px; }
+.hotel-result p { margin: 3px 0 0; color: var(--muted); font-size: 10px; overflow-wrap: anywhere; }
+.hotel-result .secondary-button { flex: 0 0 auto; padding: 8px 10px; }
 .full-reconfigure-card { display: grid; gap: 10px; padding: 15px; border: 1px solid #cfe0fb; border-radius: 12px; background: #f7faff; }
 .full-reconfigure-card h3 { margin: 0; color: var(--navy); font-size: 14px; }
 .full-reconfigure-card p { margin: 5px 0 0; color: var(--muted); font-size: 11px; line-height: 1.55; }
@@ -707,6 +734,11 @@ button { cursor: pointer; }
 .wizard-button-spinner { display: inline-block; width: 15px; height: 15px; margin-right: 8px; vertical-align: -3px; border-width: 2px; }
 
 @media (max-width: 680px) {
+  .hotel-modal-backdrop { align-items: end; padding: 0; }
+  .hotel-modal { grid-template-rows: auto auto minmax(190px, 30vh) minmax(100px, 24vh); gap: 10px; max-height: 92vh; padding: 16px; border-radius: 16px 16px 0 0; }
+  .hotel-step-card { align-items: stretch; flex-direction: column; }
+  .hotel-step-card .secondary-button { align-self: flex-start; }
+  .hotel-result { align-items: flex-start; }
   .draft-preview-box, .wizard-final-conditions { padding: 15px; }
   .suggested-place-main-row { grid-template-columns: 1fr; }
   .suggested-places .suggested-nearby-button { justify-self: start; margin-left: 29px; }
