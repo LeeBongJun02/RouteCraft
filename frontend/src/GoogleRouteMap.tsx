@@ -9,7 +9,7 @@ type Props = {
   hotelAddress?: string;
   places: RoutePlace[];
 };
-type RouteLegSummary = { from: string; to: string; durationMillis?: number; distanceMeters?: number; googleMapsUrl?: string };
+type RouteLegSummary = { from: string; to: string; durationMillis?: number; distanceMeters?: number; googleMapsUrl?: string; isEstimate?: boolean };
 
 function isJapanDestination(destination: string): boolean {
   return /japan|\u65e5\u672c|\u6771\u4eac|\u5927\u962a|\u4eac\u90fd|\u798f\u5ca1|\u672d\u5e4c|tokyo|osaka|kyoto|fukuoka|sapporo/i.test(destination);
@@ -19,6 +19,29 @@ function coordinateOf(location: any): string {
   const lat = typeof location?.lat === "function" ? location.lat() : location?.lat;
   const lng = typeof location?.lng === "function" ? location.lng() : location?.lng;
   return `${lat},${lng}`;
+}
+
+function coordinatesOf(location: any): { lat: number; lng: number } {
+  return {
+    lat: typeof location?.lat === "function" ? location.lat() : Number(location?.lat),
+    lng: typeof location?.lng === "function" ? location.lng() : Number(location?.lng),
+  };
+}
+
+function isKoreaLocation(location: any): boolean {
+  const { lat, lng } = coordinatesOf(location);
+  return Number.isFinite(lat) && Number.isFinite(lng) && lat >= 33 && lat <= 39.5 && lng >= 124.5 && lng <= 132;
+}
+
+function straightLineDistanceMeters(from: any, to: any): number {
+  const start = coordinatesOf(from);
+  const end = coordinatesOf(to);
+  const radians = (degrees: number) => degrees * Math.PI / 180;
+  const deltaLat = radians(end.lat - start.lat);
+  const deltaLng = radians(end.lng - start.lng);
+  const value = Math.sin(deltaLat / 2) ** 2
+    + Math.cos(radians(start.lat)) * Math.cos(radians(end.lat)) * Math.sin(deltaLng / 2) ** 2;
+  return 6_371_000 * 2 * Math.atan2(Math.sqrt(value), Math.sqrt(1 - value));
 }
 
 function formatDuration(durationMillis?: number): string {
@@ -122,6 +145,7 @@ export default function GoogleRouteMap({ destination, startDate, transport, hote
         ? [...routeLocations, routeLocations[0]]
         : routeLocations;
       const summaries: RouteLegSummary[] = [];
+      const koreaVehicleFallback = mode === "DRIVING" && routePoints.length > 1 && routePoints.every((point) => isKoreaLocation(point.location));
       if (japanDestination) {
         const travelMode = mode === "TRANSIT" ? "transit" : mode === "WALKING" ? "walking" : "driving";
         for (let index = 0; index < routePoints.length - 1; index += 1) {
@@ -131,6 +155,25 @@ export default function GoogleRouteMap({ destination, startDate, transport, hote
             from: routePoints[index].name,
             to: routePoints[index + 1].name,
             googleMapsUrl: `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destinationCoordinate)}&travelmode=${travelMode}`,
+          });
+        }
+      } else if (koreaVehicleFallback) {
+        for (let index = 0; index < routePoints.length - 1; index += 1) {
+          const from = routePoints[index].location;
+          const to = routePoints[index + 1].location;
+          const directMeters = straightLineDistanceMeters(from, to);
+          // Inflate straight-line distance for urban road detours, then estimate at a conservative city speed.
+          const estimatedRoadMeters = directMeters * 1.35;
+          const estimatedMinutes = Math.max(3, Math.round(estimatedRoadMeters / (25_000 / 60)));
+          const polyline = new google.maps.Polyline({
+            path: [from, to], map: map.current, geodesic: true,
+            strokeColor: "#73839a", strokeOpacity: 0,
+            icons: [{ icon: { path: google.maps.SymbolPath.CIRCLE, scale: 2, fillColor: "#73839a", fillOpacity: 0.8, strokeOpacity: 0 }, offset: "0", repeat: "12px" }],
+          });
+          overlays.current.push(polyline);
+          summaries.push({
+            from: routePoints[index].name, to: routePoints[index + 1].name,
+            durationMillis: estimatedMinutes * 60_000, distanceMeters: estimatedRoadMeters, isEstimate: true,
           });
         }
       } else if (locations.length > 1 && mode === "TRANSIT") {
@@ -195,9 +238,10 @@ export default function GoogleRouteMap({ destination, startDate, transport, hote
     {loading && <p className="route-map-status" role="status"><span className="ai-loading-spinner"/> {japanDestination ? "Google Maps에서 장소 위치를 확인하고 있어요." : `Google Maps에서 실제 ${modeLabel} 경로와 이동시간을 확인하고 있어요.`}</p>}
     {error && apiKey && <p className="route-map-status route-map-error">경로를 표시하지 못했습니다. {error} {!japanDestination && "Google Cloud에서 Routes API 사용 설정과 할당량도 확인해 주세요."}</p>}
     {!loading && legs.length > 0 && <div className="route-leg-list">
-      {!japanDestination && <div className="route-total"><span>{modeLabel} 총 이동시간</span><strong>{formatDuration(totalDuration)}</strong><span>총 거리 {formatDistance(totalDistance)}</span></div>}
-      {legs.map((leg, index) => <div className={`route-leg-row${leg.googleMapsUrl ? " japan-route-leg" : ""}`} key={`${leg.from}-${leg.to}-${index}`}><span>{leg.from} → {leg.to}</span>{leg.googleMapsUrl ? <a href={leg.googleMapsUrl} target="_blank" rel="noopener noreferrer">구글 맵으로 상세 경로 보기</a> : <><strong>{formatDuration(leg.durationMillis)}</strong><small>{formatDistance(leg.distanceMeters)}</small></>}</div>)}
+      {!japanDestination && <div className="route-total"><span>{modeLabel} 총 이동시간{legs.some((leg) => leg.isEstimate) ? " (추정)" : ""}</span><strong>{formatDuration(totalDuration)}</strong><span>총 거리 {formatDistance(totalDistance)}</span></div>}
+      {legs.map((leg, index) => <div className={`route-leg-row${leg.googleMapsUrl ? " japan-route-leg" : ""}`} key={`${leg.from}-${leg.to}-${index}`}><span>{leg.from} → {leg.to}</span>{leg.googleMapsUrl ? <a href={leg.googleMapsUrl} target="_blank" rel="noopener noreferrer">구글 맵으로 상세 경로 보기</a> : <><strong>{leg.isEstimate ? `약 ${formatDuration(leg.durationMillis)}` : formatDuration(leg.durationMillis)}</strong><small>{formatDistance(leg.distanceMeters)}{leg.isEstimate ? " (추정)" : ""}</small></>}</div>)}
       {japanDestination && <small className="route-time-note">일본의 대중교통 환승 정보는 Google Maps에서 확인해 주세요.</small>}
+      {legs.some((leg) => leg.isEstimate) && <small className="route-time-note">국내 차량·택시 구간은 직선거리를 바탕으로 도로 우회와 도심 평균 속도를 반영한 추정치입니다. 실제 경로와 시간은 Google Maps에서 확인해 주세요.</small>}
       {!japanDestination && mode === "TRANSIT" && <small className="route-time-note">대중교통은 각 장소의 방문 예정 시간과 체류 시간을 기준으로 조회했습니다.</small>}
     </div>}
   </div>;
