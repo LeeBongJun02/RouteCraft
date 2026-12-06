@@ -633,8 +633,8 @@ button { cursor: pointer; }
 .plan-detail-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(340px, .8fr); gap: 20px; align-items: start; }
 .plan-detail-grid .plan-detail { min-width: 0; }
 .plan-detail-aside { display: grid; gap: 17px; }
-.plan-detail-aside .modify-card { display: grid; gap: 11px; }
-.plan-detail-aside .modify-card textarea { height: 88px; resize: vertical; font-size: 13px; }
+.plan-detail-grid + .modify-card { display: grid; gap: 17px; margin-top: 20px; padding: 22px; }
+.modify-card textarea { min-height: 125px; height: auto; resize: vertical; font-size: 14px; }
 .insert-position-control { display: grid; gap: 6px; color: var(--subtext); font-size: 11px; font-weight: 700; }
 .insert-position-control .control { min-height: 40px; padding: 0 11px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); background: white; }
 .route-map-canvas { position: relative; height: 340px; background: #eef2ef; }
@@ -705,12 +705,15 @@ button { cursor: pointer; }
 .detail-timeline-row > div strong { color: var(--navy); font-size: 14px; }
 .detail-timeline-row > div p { margin: 5px 0 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
 .detail-timeline-row > button { border: 0; color: var(--muted); background: transparent; font-size: 20px; }
-.inline-request-section { margin-top: 30px; padding-top: 25px; border-top: 1px solid var(--line); }
+.inline-request-section { display: grid; gap: 12px; margin-top: 2px; padding-top: 18px; border-top: 1px solid var(--line); }
+.inline-request-heading h3 { margin: 0; color: var(--navy); font-size: 15px; }
+.inline-request-heading p { margin: 5px 0 0; color: var(--muted); font-size: 11px; }
 .inline-place-add { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .inline-place-add > input { min-width: 150px; min-height: 40px; flex: 1; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; }
 .inline-place-add > label { display: flex; gap: 7px; align-items: center; color: var(--subtext); font-size: 11px; }
 .inline-place-add select.control { width: 95px; min-height: 40px; }
 .inline-place-add .primary-button, .inline-place-add .secondary-button { min-height: 40px; }
+.inline-suggestion-submit { width: 100%; min-height: 52px; font-size: 15px; }
 .inline-ai-summary { padding: 11px 12px; border-radius: 9px; color: #31547f; background: #f2f7ff; font-size: 12px; line-height: 1.6; }
 .inline-suggestions { display: grid; gap: 8px; margin: 12px 0; }
 .inline-suggestions article, .inline-suggestion-card { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px; border: 1px solid #dbe5f2; border-radius: 10px; background: white; }
