@@ -1,89 +1,104 @@
 # RouteCraft
 
-RouteCraft는 여행자가 여행 조건과 방문하고 싶은 장소를 직접 정리하고, 계정에 여행 플랜을 저장해 관리하는 웹 앱입니다.
+RouteCraft는 여행 조건과 방문 희망 장소를 바탕으로 날짜별 여행 일정을 만들고 저장하는 웹 애플리케이션입니다. 생성된 일정은 지도에서 확인하고, 장소 추가·삭제나 조건 변경 후 다시 구성할 수 있습니다.
 
-여행을 준비할 때 여러 사이트에서 정보를 찾아 일정을 구성하고, 방문 장소나 조건이 바뀔 때 일정을 다시 정리해야 하는 번거로움을 줄이는 것을 목표로 합니다.
+## 주요 기능
 
-## 현재 구현된 기능
+- 회원가입, 로그인·로그아웃, 마이페이지 정보 수정, 비밀번호 변경, 회원 탈퇴
+- 여행 플랜 생성·조회·수정·삭제 및 계정별 저장
+- Google 지도에서 장소 검색, 선택한 장소 및 숙소 추가
+- 생성형 AI를 활용한 여행 지역·장소 추천, 자연어 기반 일정 생성
+- 날짜별 장소 순서 및 방문 시간 구성, 장소 주변 명소·맛집 추천
+- 요청 조건과 장소 추가 허용 여부를 반영한 전체 일정 재구성 미리보기
+- Google Routes 이동시간·거리 기반 동선 최적화 및 일정별 지도 표시
+- 일본처럼 Routes 대중교통 경로 조회가 지원되지 않는 지역은 Google Maps 길찾기 링크 제공
 
-- 회원가입, 로그인, 로그아웃
-- BCrypt 비밀번호 해시 저장 및 서버 세션 로그인
-- 여행 플랜 생성, 목록·상세 조회, 수정, 삭제
-- 여행지, 날짜, 기간, 인원, 이동수단, 메모 관리
-- 방문 장소와 날짜별 방문 예정 시간 관리
-- 플랜 작성 화면의 3단계 슬라이드 입력
-- Google 지도에서 서울·도쿄 지역 확인 및 Google 장소 검색·플랜 추가
-- GPT 웹 검색 기반 여행지 지역·핫플 추천
-- 자연어 여행 요청을 반영한 날짜별 방문 일정 생성
-
-GPT 추천과 일정 생성은 Spring 백엔드의 OpenAI Responses API를 통해 처리합니다. 일정에 표시되는 이동시간은 현재 AI 추정치이며 Google Routes API 기반 경로 시간은 아직 연결되어 있지 않습니다. Google Places 검색 결과는 실제 장소를 지도에서 확인하기 위한 데이터입니다.
+AI는 장소와 일정 초안을 만들고, 가능한 경우 Google Routes 결과를 이용해 이동 순서를 보정합니다. 실제 운영시간과 현지 교통 상황은 출발 전에 확인해야 합니다.
 
 ## 기술 스택
 
-- Frontend: React 19, TypeScript, Vite 8, Tailwind CSS 4
-- Backend: Java 17, Spring Boot 3.5, Spring Data JPA
-- Database: H2 파일 데이터베이스
-- Design: Figma Make 산출물 및 설정 (`frontend/.figma`)
+- 프론트엔드: React 19, TypeScript, Vite 8
+- 백엔드: Java 17, Spring Boot 3.5, Spring Data JPA
+- 데이터베이스: H2 파일 데이터베이스
+- 외부 서비스: OpenAI Responses API, Google Maps JavaScript API, Google Places API (New), Google Routes API
 
-## 실행 방법
+## 배포 구성
 
-필요 도구: Node.js 22, pnpm 10.34.3, Java 17 이상, Maven
+- 프론트엔드: Vercel
+- 백엔드: Railway
+- `frontend/vercel.json`은 `/api/*` 요청을 현재 Railway API 주소인 `https://routecraft-production-ce37f9c1.up.railway.app`으로 전달합니다.
 
-### 백엔드
+Vercel 프로젝트 환경 변수에 `VITE_GOOGLE_MAPS_API_KEY`를 설정하세요. Google Cloud에서 Maps JavaScript API와 Places API (New)를 활성화하고, 키에 사용할 웹사이트 referrer와 API 제한을 설정해야 합니다.
 
-```bash
+Railway 백엔드 환경 변수:
+
+| 변수 | 용도 |
+|---|---|
+| `OPENAI_API_KEY` | AI 추천 및 일정 생성 |
+| `OPENAI_MODEL` | 선택 항목. 기본값은 `gpt-5.6-terra` |
+| `GOOGLE_ROUTES_API_KEY` | 서버에서 Routes 이동시간 행렬 조회 |
+
+배포 환경에서는 Railway의 공개 도메인과 Vercel 도메인을 확인하고, Vercel의 `/api` 재작성 대상과 Google Maps 키의 허용 referrer를 해당 도메인에 맞춰 관리하세요. OpenAI와 Routes 키는 프론트엔드에 넣지 말고 Railway 환경 변수로 관리합니다.
+
+> 현재 기본 DB는 H2 파일 DB입니다. Railway의 파일 시스템은 영구 저장소로 보장되지 않으므로, 재배포 후에도 계정과 여행 플랜을 보존하려면 H2 데이터 파일 경로에 Railway Volume을 연결해야 합니다. Volume을 연결하지 않으면 배포 환경의 DB가 초기화될 수 있습니다.
+
+## 로컬 실행
+
+필요 도구: Java 17 이상, Maven, Node.js, pnpm
+
+### 1. 백엔드
+
+저장소 루트의 `.env.example`을 참고해 OpenAI 키를 환경 변수로 설정합니다. Routes 이동 최적화를 쓸 때는 `GOOGLE_ROUTES_API_KEY`도 설정합니다. 키가 없어도 계정·여행 플랜 기능은 사용할 수 있지만, 해당 외부 API 기능은 제한됩니다.
+
+```powershell
+$env:OPENAI_API_KEY = "발급한_OpenAI_API_키"
+$env:OPENAI_MODEL = "gpt-5.6-terra"
+$env:GOOGLE_ROUTES_API_KEY = "발급한_Google_Routes_API_키"
 cd backend
 mvn spring-boot:run
 ```
 
-API 서버는 `http://localhost:8080`에서 실행됩니다. H2 데이터베이스는 `backend/data/routecraft.mv.db`에 생성됩니다.
+백엔드는 `http://localhost:8080`에서 실행되며, H2 파일은 `backend/data/routecraft.mv.db`에 생성됩니다.
 
-GPT 기능을 사용하려면 저장소 루트에서 `.env.example`을 `.env`로 복사하고 `OPENAI_API_KEY`에 발급한 키를 입력하세요. `.vscode/launch.json`이 루트 `.env`를 읽으므로 VS Code에서 백엔드를 실행하면 됩니다. `.env`는 Git에서 제외됩니다. `application.properties`에는 환경 변수 참조만 저장되어 있습니다.
+### 2. 프론트엔드
 
 ```powershell
-# 저장소 루트에서 한 번 실행하고, 생성된 .env 파일에 키를 입력
-Copy-Item .env.example .env
-# 터미널에서 직접 실행할 경우에는 환경 변수를 설정한 뒤 백엔드 폴더에서 실행
-$env:OPENAI_API_KEY = "여기에_발급한_API_키"
-Set-Location backend
-mvn spring-boot:run
-```
-
-모델은 `OPENAI_MODEL` 환경 변수로 바꿀 수 있으며, 기본값은 `gpt-5.6-terra`입니다. API 키가 없으면 계정·플랜 관리 기능은 계속 사용할 수 있지만 GPT 추천과 일정 생성은 사용할 수 없습니다.
-
-### 프론트엔드
-
-```bash
 cd frontend
 pnpm install
+Copy-Item .env.example .env.local
+```
+
+`frontend/.env.local`에 Google Maps 키를 입력한 뒤 실행합니다.
+
+```env
+VITE_GOOGLE_MAPS_API_KEY=발급한_브라우저용_Google_Maps_API_키
+```
+
+```powershell
 pnpm dev
 ```
 
-프론트엔드는 `http://localhost:8443`에서 실행되며, Vite가 `/api` 요청을 백엔드로 전달합니다.
+프론트엔드는 `http://localhost:8443`에서 열립니다. Vite 개발 서버가 `/api` 요청을 `http://localhost:8080`으로 전달합니다. 로컬 지도 사용을 위해 Google Cloud 키 허용 referrer에 `http://localhost:8443/*`와 `http://127.0.0.1:8443/*`를 추가하세요.
 
-### Google Maps 설정
+## 주요 API
 
-Google Cloud 프로젝트에서 **Maps JavaScript API**와 **Places API (New)**를 활성화하고 API 키를 발급합니다. 키는 HTTP referrer(웹사이트) 및 사용 API를 제한한 뒤 `frontend/.env.local`에 설정하세요.
-
-```bash
-cd frontend
-cp .env.example .env.local
-```
-
-`.env.local`의 `VITE_GOOGLE_MAPS_API_KEY` 값을 발급한 키로 바꾸고 프론트엔드 개발 서버를 다시 시작합니다. Vite 기본 포트가 8443이므로 로컬 referrer 허용 목록에 `http://localhost:8443/*`와 `http://127.0.0.1:8443/*`를 추가하세요. API 키는 브라우저에 전달되는 공개 키이므로 저장소에 커밋하지 말고, referrer 및 API 제한을 설정해야 합니다.
-
-## API
+인증이 필요한 API는 서버 세션을 사용합니다.
 
 | Method | Path | 설명 |
 |---|---|---|
-| POST | `/api/auth/register` | 회원가입 |
-| POST | `/api/auth/login` | 로그인 |
-| POST | `/api/auth/logout` | 로그아웃 |
-| GET | `/api/auth/me` | 로그인 사용자 확인 |
-| GET | `/api/plans` | 내 플랜 목록 |
-| POST | `/api/plans` | 플랜 생성 |
-| GET | `/api/plans/{id}` | 플랜 상세 |
-| PUT | `/api/plans/{id}` | 플랜 수정 |
-| DELETE | `/api/plans/{id}` | 플랜 삭제 |
+| `POST` | `/api/auth/register` | 회원가입 |
+| `POST` | `/api/auth/login` | 로그인 |
+| `POST` | `/api/auth/logout` | 로그아웃 |
+| `GET` | `/api/auth/me` | 내 계정 조회 |
+| `PUT` | `/api/auth/me` | 계정 정보 수정 |
+| `PUT` | `/api/auth/me/password` | 비밀번호 변경 |
+| `DELETE` | `/api/auth/me` | 회원 탈퇴 |
+| `GET`, `POST` | `/api/plans` | 내 여행 플랜 목록 및 생성 |
+| `GET`, `PUT`, `DELETE` | `/api/plans/{id}` | 플랜 상세·수정·삭제 |
+| `POST` | `/api/ai/recommendations` | 지역 및 방문 장소 추천 |
+| `POST` | `/api/ai/itinerary` | 여행 일정 생성 |
+| `POST` | `/api/ai/place-suggestions` | 일정 주변 장소 추천 |
 
-여행 플랜은 사용자 계정에 연결되고, 방문 장소는 플랜에 종속되어 저장됩니다. 로컬 DB 파일, 빌드 결과물, 의존성 폴더, `.env` 파일은 Git에서 제외합니다.
+## 환경 변수 예시
+
+저장소 루트의 `.env.example`에는 백엔드용 OpenAI·Routes 키 변수가, `frontend/.env.example`에는 프론트엔드용 Google Maps 키 변수가 있습니다. 실제 키가 포함된 `.env` 파일은 저장소에 커밋하지 마세요.
