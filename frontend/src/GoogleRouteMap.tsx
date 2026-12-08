@@ -12,7 +12,7 @@ type Props = {
 type RouteLegSummary = { from: string; to: string; durationMillis?: number; distanceMeters?: number; googleMapsUrl?: string; isEstimate?: boolean };
 
 function isJapanDestination(destination: string): boolean {
-  return /japan|\u65e5\u672c|\u6771\u4eac|\u5927\u962a|\u4eac\u90fd|\u798f\u5ca1|\u672d\u5e4c|tokyo|osaka|kyoto|fukuoka|sapporo/i.test(destination);
+  return /japan|\u65e5\u672c|\u6771\u4eac|\u5927\u962a|\u4eac\u90fd|\u798f\u5ca1|\u672d\u5e4c|\u6a2a\u6d5c|\u540d\u53e4\u5c4b|\u795e\u6238|\u5e83\u5cf6|\u5948\u826f|\u6c96\u7e04|\u9577\u5d0e|\u91d1\u6ca2|\u4ed9\u53f0|\u7bb1\u6839|\u65e5\u5149|\u938c\u5009|\u5343\u8449|\u57fc\u7389|\u5ddd\u5d0e|tokyo|osaka|kyoto|fukuoka|sapporo|yokohama|nagoya|kobe|hiroshima|nara|okinawa|naha|nagasaki|kanazawa|sendai|hakone|nikko|kamakura|chiba|saitama|kawasaki/i.test(destination);
 }
 
 function coordinateOf(location: any): string {
@@ -110,14 +110,14 @@ export default function GoogleRouteMap({ destination, startDate, transport, hote
         ...(hotelAddress?.trim() ? [{ place: { name: hotelAddress.trim(), plannedTime: "09:00" }, isHotel: true }] : []),
         ...requestedPlaces.map((place) => ({ place, isHotel: false })),
       ];
-      const locations: Array<{ location: any; name: string; placeId?: string; place: RoutePlace; isHotel: boolean }> = [];
+      const locations: Array<{ location: any; name: string; placeId?: string; place: RoutePlace; isHotel: boolean; countryCode?: string }> = [];
       for (const { place, isHotel } of searchPlaces) {
         const { places: matches = [] } = await placesLibrary.Place.searchByText({
-          textQuery: `${place.name}, ${destination}`, fields: ["id", "displayName", "location"], maxResultCount: 1,
+          textQuery: `${place.name}, ${destination}`, fields: ["id", "displayName", "location", "addressComponents"], maxResultCount: 1,
         });
         if (cancelled) return;
         const match = matches[0];
-        if (match?.location) locations.push({ location: match.location, name: place.name, placeId: match.id, place, isHotel });
+        if (match?.location) locations.push({ location: match.location, name: place.name, placeId: match.id, place, isHotel, countryCode: match.addressComponents?.find((component: any) => component.types?.includes("country"))?.shortText });
       }
       if (cancelled) return;
       if (!locations.length) {
@@ -146,7 +146,9 @@ export default function GoogleRouteMap({ destination, startDate, transport, hote
         : routeLocations;
       const summaries: RouteLegSummary[] = [];
       const koreaVehicleFallback = mode === "DRIVING" && routePoints.length > 1 && routePoints.every((point) => isKoreaLocation(point.location));
-      if (japanDestination) {
+      const routeCountryCodes = locations.map(({ countryCode }) => countryCode?.toUpperCase()).filter(Boolean);
+      const japanRoute = japanDestination || (routeCountryCodes.length > 0 && routeCountryCodes.every((countryCode) => countryCode === "JP"));
+      if (japanRoute) {
         const travelMode = mode === "TRANSIT" ? "transit" : mode === "WALKING" ? "walking" : "driving";
         for (let index = 0; index < routePoints.length - 1; index += 1) {
           const origin = coordinateOf(routePoints[index].location);
@@ -238,9 +240,9 @@ export default function GoogleRouteMap({ destination, startDate, transport, hote
     {loading && <p className="route-map-status" role="status"><span className="ai-loading-spinner"/> {japanDestination ? "Google Maps에서 장소 위치를 확인하고 있어요." : `Google Maps에서 실제 ${modeLabel} 경로와 이동시간을 확인하고 있어요.`}</p>}
     {error && apiKey && <p className="route-map-status route-map-error">경로를 표시하지 못했습니다. {error} {!japanDestination && "Google Cloud에서 Routes API 사용 설정과 할당량도 확인해 주세요."}</p>}
     {!loading && legs.length > 0 && <div className="route-leg-list">
-      {!japanDestination && <div className="route-total"><span>{modeLabel} 총 이동시간{legs.some((leg) => leg.isEstimate) ? " (추정)" : ""}</span><strong>{formatDuration(totalDuration)}</strong><span>총 거리 {formatDistance(totalDistance)}</span></div>}
+      {!legs.some((leg) => leg.googleMapsUrl) && <div className="route-total"><span>{modeLabel} 총 이동시간{legs.some((leg) => leg.isEstimate) ? " (추정)" : ""}</span><strong>{formatDuration(totalDuration)}</strong><span>총 거리 {formatDistance(totalDistance)}</span></div>}
       {legs.map((leg, index) => <div className={`route-leg-row${leg.googleMapsUrl ? " japan-route-leg" : ""}`} key={`${leg.from}-${leg.to}-${index}`}><span>{leg.from} → {leg.to}</span>{leg.googleMapsUrl ? <a href={leg.googleMapsUrl} target="_blank" rel="noopener noreferrer">구글 맵으로 상세 경로 보기</a> : <><strong>{leg.isEstimate ? `약 ${formatDuration(leg.durationMillis)}` : formatDuration(leg.durationMillis)}</strong><small>{formatDistance(leg.distanceMeters)}{leg.isEstimate ? " (추정)" : ""}</small></>}</div>)}
-      {japanDestination && <small className="route-time-note">일본의 대중교통 환승 정보는 Google Maps에서 확인해 주세요.</small>}
+      {legs.some((leg) => leg.googleMapsUrl) && <small className="route-time-note">일본의 대중교통 환승 정보는 Google Maps에서 확인해 주세요.</small>}
       {legs.some((leg) => leg.isEstimate) && <small className="route-time-note">국내 차량·택시 구간은 직선거리를 바탕으로 도로 우회와 도심 평균 속도를 반영한 추정치입니다. 실제 경로와 시간은 Google Maps에서 확인해 주세요.</small>}
       {!japanDestination && mode === "TRANSIT" && <small className="route-time-note">대중교통은 각 장소의 방문 예정 시간과 체류 시간을 기준으로 조회했습니다.</small>}
     </div>}
