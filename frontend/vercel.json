@@ -1,0 +1,9 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://routecraft-production-ce37f9c1.up.railway.app/api/:path*"
+    }
+  ]
+}
+    
